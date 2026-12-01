@@ -22,7 +22,9 @@ CLOCK = "--now=2026-08-21T12:00:00Z"
 
 def test_cli_arguments_have_help_text() -> None:
     parser = _build_parser()
-    for command in parser._subparsers._group_actions[0].choices.values():  # type: ignore[attr-defined]
+    assert parser._subparsers is not None
+    subparsers = parser._subparsers._group_actions[0]
+    for command in subparsers.choices.values():  # type: ignore[attr-defined]
         for action in command._actions:
             if action.dest != "help":
                 assert action.help

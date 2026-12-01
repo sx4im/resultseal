@@ -89,17 +89,27 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog="Exit codes: 0 sealed, 1 blocked/unknown, 2 invalid invocation, 3 unsafe input.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    check_parser.add_argument("response", type=str, help="JSON response file to evaluate.")
-    check_parser.add_argument("--contract", required=True, type=str, help="Contract JSON file.")
+    check_parser.add_argument(
+        "response", type=str, help="Response file (JSON or YAML) to evaluate."
+    )
+    check_parser.add_argument(
+        "--contract", required=True, type=str, help="Contract file (JSON or YAML)."
+    )
     _add_common_flags(check_parser, default_format="json")
     check_parser.set_defaults(func=_run_check)
 
     replay_parser = subparsers.add_parser(
-        "replay", help="Replay deterministic fixture(s) against their expectations.",
-        epilog="Exit codes: 0 every expectation matched, 1 mismatch, 2 invalid fixture, 3 unsafe fixture.",
+        "replay",
+        help="Replay deterministic fixture(s) against their expectations.",
+        epilog=(
+            "Exit codes: 0 every expectation matched, 1 mismatch, "
+            "2 invalid fixture, 3 unsafe fixture."
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    replay_parser.add_argument("fixtures", nargs="+", type=str, help="Fixture files to replay.")
+    replay_parser.add_argument(
+        "fixtures", nargs="+", type=str, help="Fixture files or directories to replay."
+    )
     _add_common_flags(replay_parser, default_format="md")
     replay_parser.set_defaults(func=_run_replay)
 
@@ -113,8 +123,11 @@ def _add_common_flags(parser: argparse.ArgumentParser, *, default_format: str) -
     )
     parser.add_argument("--now", type=str, default=None, help="ISO-8601 reference clock.")
     parser.add_argument(
-        "--redact", action="append", default=[], metavar="FIELD",
-        help="Redact FIELD from JSON output; may be repeated.",
+        "--redact",
+        action="append",
+        default=[],
+        metavar="FIELD",
+        help="Redact FIELD from output before fingerprinting; may be repeated.",
     )
 
 
