@@ -214,8 +214,9 @@ def test_replay_every_shipped_fixture_in_one_run(capsys) -> None:  # type: ignor
     fixtures = sorted(FIXTURES.glob("*.yaml"))
     assert main(["replay", *map(str, fixtures), CLOCK]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == len(fixtures)
-    assert all(line.startswith("MATCH: ") for line in lines)
+    assert len(lines) == len(fixtures) + 1
+    assert all(line.startswith("MATCH: ") for line in lines[:-1])
+    assert lines[-1] == f"{len(fixtures)} fixtures: {len(fixtures)} matched, 0 mismatched"
 
 
 def test_replay_rejection_with_wrong_code_is_a_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -248,7 +249,9 @@ def test_replay_mismatch_exits_one(tmp_path, capsys) -> None:  # type: ignore[no
     )
     path = write(tmp_path, "tampered.yaml", raw)
     assert main(["replay", str(path), CLOCK]) == 1
-    assert "MISMATCH" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "MISMATCH" in output
+    assert "1 fixtures: 0 matched, 1 mismatched" in output
 
 
 def test_replay_json_deterministic_across_runs(capsys) -> None:  # type: ignore[no-untyped-def]
@@ -258,6 +261,12 @@ def test_replay_json_deterministic_across_runs(capsys) -> None:  # type: ignore[
     assert main(args) == 0
     second = capsys.readouterr().out
     assert first == second != ""
+
+
+def test_replay_json_has_no_summary_line(capsys) -> None:  # type: ignore[no-untyped-def]
+    args = ["replay", str(FIXTURES / "complete-fresh-result.yaml"), CLOCK, "--format", "json"]
+    assert main(args) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 1
 
 
 def test_replay_redacted_json_fingerprint_matches_record(capsys) -> None:  # type: ignore[no-untyped-def]

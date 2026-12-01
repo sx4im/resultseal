@@ -172,6 +172,7 @@ MATCH: complete-fresh-result -> sealed/sealed
 MATCH: dynamodb-empty-query -> partial/blocked
 ...
 MATCH: unsafe-input -> rejected (UNSAFE_INPUT)
+5 fixtures: 5 matched, 0 mismatched
 ```
 
 | Exit code | `check` | `replay` | `validate` |
