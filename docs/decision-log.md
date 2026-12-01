@@ -388,3 +388,9 @@ When `resultseal` is not importable, the hook reruns itself through
 first use. This network access lives in the plugin's hook, not the core
 package. Any failed rerun, including a failed fetch, produces a block
 decision, because both hosts pass a result through when a hook errors.
+
+## D37 — 2026-12-01 — Contracts may carry `$schema`
+
+Contract documents may include a string `$schema` hint for editor validation.
+The hint is accepted and ignored by evaluation, serialization, and
+fingerprinting; all other unknown fields remain invalid.

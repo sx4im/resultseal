@@ -9,7 +9,7 @@ const KINDS = ["http_json", "json", "yaml", "mcp", "stdio", "claim_only"];
 const CLAIM_TYPES = ["found", "not_found", "read_complete", "effect_observed", "task_complete"];
 const FRESHNESS_MODES = ["not_required", "source_version", "max_age_seconds"];
 const CONTRACT_KEYS = [
-  "schema_version", "claim_type", "required_fields", "freshness", "min_source_version",
+  "$schema", "schema_version", "claim_type", "required_fields", "freshness", "min_source_version",
   "source_ref", "target_ref", "not_found_sentinel", "effect_evidence_required",
 ];
 const REQUIRED_CONTRACT_KEYS = [
@@ -68,6 +68,9 @@ function loadContract(raw) {
   if (raw.schema_version !== "1") throw invalid("unsupported contract schema_version");
   const unknown = Object.keys(raw).filter((k) => !CONTRACT_KEYS.includes(k));
   if (unknown.length) throw invalid("unknown contract fields: " + unknown.sort().join(", "));
+  if (has(raw, "$schema") && typeof raw.$schema !== "string") {
+    throw invalid("field '$schema' must be a string");
+  }
   const missing = REQUIRED_CONTRACT_KEYS.filter((k) => !has(raw, k));
   if (missing.length) throw invalid("missing contract fields: " + missing.sort().join(", "));
 
@@ -496,6 +499,84 @@ const PRESETS = {
       freshness: { mode: "not_required" },
       source_ref: "fixture://directory",
       target_ref: "customer:42",
+      not_found_sentinel: "NOT_FOUND",
+    },
+  },
+  slack_ok_false: {
+    label: "Slack HTTP 200 ok: false",
+    expect: "blocked",
+    raw: {
+      kind: "http_json",
+      status_code: 200,
+      source_ref: "slack://conversations.info",
+      target_ref: "channel:C0123",
+      tool_name: "slack_conversations_info",
+      body: { ok: false, error: "channel_not_found" },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "found",
+      required_fields: ["channel"],
+      freshness: { mode: "not_required" },
+      source_ref: "slack://conversations.info",
+      target_ref: "channel:C0123",
+    },
+  },
+  graphql_error_200: {
+    label: "GraphQL HTTP 200 errors",
+    expect: "blocked",
+    raw: {
+      kind: "json",
+      source_ref: "fixture://graphql",
+      target_ref: "users:id:42",
+      tool_name: "graphql_query",
+      body: { data: null, errors: [{ message: "User not found" }] },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "found",
+      required_fields: ["user_id", "email"],
+      freshness: { mode: "not_required" },
+      source_ref: "fixture://graphql",
+      target_ref: "users:id:42",
+    },
+  },
+  dynamodb_empty: {
+    label: "DynamoDB empty Query",
+    expect: "blocked",
+    raw: {
+      kind: "json",
+      source_ref: "aws://dynamodb/customers",
+      target_ref: "customer:42",
+      tool_name: "dynamodb_query",
+      body: { Items: [], Count: 0, ScannedCount: 0 },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "found",
+      required_fields: ["customer_id", "name"],
+      freshness: { mode: "not_required" },
+      source_ref: "aws://dynamodb/customers",
+      target_ref: "customer:42",
+    },
+  },
+  redis_nil: {
+    label: "Redis GET nil miss",
+    expect: "blocked",
+    raw: {
+      kind: "json",
+      source_ref: "redis://sessions",
+      target_ref: "session:42",
+      tool_name: "redis_get",
+      body: null,
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "not_found",
+      required_fields: [],
+      freshness: { mode: "not_required" },
+      source_ref: "redis://sessions",
+      target_ref: "session:42",
       not_found_sentinel: "NOT_FOUND",
     },
   },

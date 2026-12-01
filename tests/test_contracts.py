@@ -41,6 +41,21 @@ def test_unknown_key_rejected() -> None:
         load_contract_data(raw, LIMITS)
 
 
+def test_schema_hint_is_ignored() -> None:
+    raw = minimal_contract()
+    raw["$schema"] = "https://resultseal.dev/schemas/contract.v1.json"
+    assert load_contract_data(raw, LIMITS).to_dict() == load_contract_data(
+        minimal_contract(), LIMITS
+    ).to_dict()
+
+
+def test_schema_hint_must_be_string() -> None:
+    raw = minimal_contract()
+    raw["$schema"] = 1
+    with pytest.raises(ContractInvalidError):
+        load_contract_data(raw, LIMITS)
+
+
 def test_source_version_without_min_is_invalid() -> None:
     raw = minimal_contract()
     raw["freshness"] = {"mode": "source_version"}

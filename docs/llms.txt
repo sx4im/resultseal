@@ -1,0 +1,35 @@
+# ResultSeal
+
+> Deterministic Python validation for AI-agent and MCP tool results. Blocks empty arrays (`[]`), empty objects (`{}`), HTTP 200 error envelopes (`{"ok": false}`, GraphQL `errors`), stale cache revisions, target mismatches, MCP `isError: true`, and unverified writes before they become factual claims.
+
+ResultSeal is an offline, deterministic Python library, CLI, and Claude Code / Codex `PostToolUse` hook with one runtime dependency (`pyyaml`). Core never makes network requests, launches subprocesses, or calls an LLM.
+
+## Core Python API (`import resultseal`)
+
+- `resultseal.load_contract(path_or_mapping)`: load and validate a v1 contract (`schema_version: "1"`).
+- `resultseal.check(raw_input, contract, *, now=None) -> CheckResult`: evaluate an observation and return `.sealed`, `.decision`, `.truth_state`, `.reason_codes`, `.record()`.
+- `resultseal.seal(raw_input, contract, *, now=None)`: return the verified payload or raise `BlockedObservation` (fail-closed).
+
+Important adapter rule: for `kind: "json"` and `kind: "http_json"`, put the response payload under `"body"`; top-level keys are envelope metadata.
+
+## CLI (`resultseal`)
+
+- `resultseal check <response> --contract <contract>` — exit `0` sealed, `1` blocked, `2` invalid input/contract, `3` unsafe input.
+- `resultseal replay <fixture...>` — replay self-contained YAML/JSON fixtures (`0` match, `1` mismatch, `2` invalid, `3` unsafe).
+- `resultseal validate <path>` — validate a contract or fixture (`0` valid, `2` invalid, `3` unsafe).
+
+## Claude Code & Codex MCP Plugin (`plugins/resultseal/`)
+
+- Runs on `PostToolUse` for `mcp__.*` tools that have a matching contract at `.resultseal/contracts/<tool_name>.json` (or `.yaml`).
+- Contracts used only by the hook may omit `source_ref` and `target_ref`.
+
+## Canonical Links
+
+- Interactive Playground & Docs: https://sx4im.github.io/resultseal/
+- Repository & README: https://github.com/sx4im/resultseal
+- Architecture: https://github.com/sx4im/resultseal/blob/master/docs/specs/ARCHITECTURE.md
+- Adapters: https://github.com/sx4im/resultseal/blob/master/docs/specs/ADAPTERS.md
+- Promotion Rules: https://github.com/sx4im/resultseal/blob/master/docs/specs/PROMOTION_RULES.md
+- Error Codes: https://github.com/sx4im/resultseal/blob/master/docs/specs/ERROR_CODES.md
+- Fixture Catalog (20 cases): https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md
+- Plugin Guide: https://github.com/sx4im/resultseal/blob/master/plugins/resultseal/README.md

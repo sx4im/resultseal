@@ -1,6 +1,6 @@
 ---
 name: resultseal-contracts
-description: Write, validate and explain ResultSeal contracts that guard MCP tool results in this project. Use when the user wants an MCP tool's results checked before they are trusted, asks why a tool result was blocked by ResultSeal, or mentions .resultseal/contracts.
+description: Write, validate, and debug ResultSeal contracts (.resultseal/contracts/<tool>.json) that guard MCP tool results via PostToolUse hooks. Use when an agent hallucinates from empty arrays ([]), empty objects ({}), Slack/API HTTP 200 ok:false errors, MCP isError:true responses, missing required fields, or stale tool outputs, or when explaining why ResultSeal blocked a tool result.
 ---
 
 # ResultSeal contracts for MCP tools
