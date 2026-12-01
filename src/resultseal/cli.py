@@ -378,7 +378,6 @@ def _replay_rejection(
 
 def _run_replay(args: argparse.Namespace) -> int:
     clock = _parse_now(args.now)
-    all_matched = True
     fixture_paths: list[str] = []
     for fixture in args.fixtures:
         path = Path(fixture)
@@ -394,10 +393,17 @@ def _run_replay(args: argparse.Namespace) -> int:
             fixture_paths.extend(str(child) for child in children)
         else:
             fixture_paths.append(fixture)
+    matched_count = 0
     for fixture_path in fixture_paths:
-        if not _replay_one(fixture_path, args.format, clock, args.redact):
-            all_matched = False
-    return EXIT_OK if all_matched else EXIT_BLOCKED
+        if _replay_one(fixture_path, args.format, clock, args.redact):
+            matched_count += 1
+    total = len(fixture_paths)
+    if args.format != "json":
+        print(
+            f"{total} fixtures: {matched_count} matched, "
+            f"{total - matched_count} mismatched"
+        )
+    return EXIT_OK if matched_count == total else EXIT_BLOCKED
 
 
 if __name__ == "__main__":

@@ -14,6 +14,10 @@ its input raises an error whose code (or a code it specializes) covers the
 expected `reason_codes`; it is reported as `MATCH: <name> -> rejected (<CODE>)`
 and the run continues.
 
+In Markdown mode, replay prints a final summary line after the per-fixture
+results, such as `20 fixtures: 20 matched, 0 mismatched`. JSON mode remains
+one JSON record per fixture and has no summary line.
+
 ## Output
 
 JSON output must have stable key ordering and no nondeterministic fields unless explicitly requested. Markdown output must show input, normalized state, claim, decision, reason codes, and evidence references. Errors must be actionable and must never be silently swallowed.
