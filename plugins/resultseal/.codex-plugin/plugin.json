@@ -9,7 +9,19 @@
   "homepage": "https://github.com/sx4im/resultseal/tree/master/plugins/resultseal",
   "repository": "https://github.com/sx4im/resultseal",
   "license": "MIT",
-  "keywords": ["mcp", "tool-calling", "guardrails", "hallucination", "hooks"],
+  "keywords": [
+    "mcp",
+    "tool-calling",
+    "guardrails",
+    "hallucination",
+    "hooks",
+    "posttooluse",
+    "validation",
+    "empty-response",
+    "determinism",
+    "claude-code",
+    "codex"
+  ],
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "interface": {

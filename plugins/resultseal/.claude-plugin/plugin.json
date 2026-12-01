@@ -14,7 +14,13 @@
     "tool-calling",
     "guardrails",
     "hallucination",
-    "hooks"
+    "hooks",
+    "posttooluse",
+    "validation",
+    "empty-response",
+    "determinism",
+    "claude-code",
+    "codex"
   ],
   "icon": "./.claude-plugin/icon.png",
   "network": {

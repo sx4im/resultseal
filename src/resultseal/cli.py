@@ -77,25 +77,41 @@ def _build_parser() -> argparse.ArgumentParser:
     version_parser.set_defaults(func=_run_version)
 
     validate_parser = subparsers.add_parser(
-        "validate", help="Validate contract or fixture documents."
+        "validate", help="Validate contract or fixture documents.",
+        epilog="Exit codes: 0 valid, 2 invalid input, 3 unsafe input.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    validate_parser.add_argument("path", type=str)
+    validate_parser.add_argument("path", type=str, help="Contract or fixture file to validate.")
     validate_parser.set_defaults(func=_run_validate)
 
     check_parser = subparsers.add_parser(
-        "check", help="Normalize and evaluate one response against a contract."
+        "check", help="Normalize and evaluate one response against a contract.",
+        epilog="Exit codes: 0 sealed, 1 blocked/unknown, 2 invalid invocation, 3 unsafe input.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     check_parser.add_argument(
-        "response", type=str, help="JSON response file to evaluate, or '-' for stdin."
+        "response",
+        type=str,
+        help="Response file (JSON or YAML) to evaluate, or '-' for JSON on stdin.",
     )
-    check_parser.add_argument("--contract", required=True, type=str)
+    check_parser.add_argument(
+        "--contract", required=True, type=str, help="Contract file (JSON or YAML)."
+    )
     _add_common_flags(check_parser, default_format="json")
     check_parser.set_defaults(func=_run_check)
 
     replay_parser = subparsers.add_parser(
-        "replay", help="Replay deterministic fixture(s) against their expectations."
+        "replay",
+        help="Replay deterministic fixture(s) against their expectations.",
+        epilog=(
+            "Exit codes: 0 every expectation matched, 1 mismatch, "
+            "2 invalid fixture, 3 unsafe fixture."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    replay_parser.add_argument("fixtures", nargs="+", type=str)
+    replay_parser.add_argument(
+        "fixtures", nargs="+", type=str, help="Fixture files or directories to replay."
+    )
     _add_common_flags(replay_parser, default_format="md")
     replay_parser.set_defaults(func=_run_replay)
 
@@ -103,9 +119,18 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _add_common_flags(parser: argparse.ArgumentParser, *, default_format: str) -> None:
-    parser.add_argument("--format", choices=("json", "md"), default=default_format)
+    parser.add_argument(
+        "--format", choices=("json", "md"), default=default_format,
+        help="Output format (default: %(default)s).",
+    )
     parser.add_argument("--now", type=str, default=None, help="ISO-8601 reference clock.")
-    parser.add_argument("--redact", action="append", default=[], metavar="FIELD")
+    parser.add_argument(
+        "--redact",
+        action="append",
+        default=[],
+        metavar="FIELD",
+        help="Redact FIELD from output before fingerprinting; may be repeated.",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,12 +167,6 @@ def _parse_now(raw: str | None) -> ReferenceClock:
 
 
 def _read_document(path_text: str) -> tuple[Path, object]:
-    if path_text == "-":
-        try:
-            data = sys.stdin.buffer.read()
-        except AttributeError as exc:
-            raise ParseFailedError("stdin must provide a binary buffer") from exc
-        return Path("-"), load_json(data, _LIMITS)
     path = Path(path_text)
     try:
         data = path.read_bytes()
@@ -156,6 +175,33 @@ def _read_document(path_text: str) -> tuple[Path, object]:
     if path.suffix.lower() in (".yaml", ".yml"):
         return path, load_yaml(data, _LIMITS)
     return path, load_json(data, _LIMITS)
+
+
+def _read_bounded_stdin(max_bytes: int) -> bytes:
+    """Read at most ``max_bytes + 1`` bytes so size limits trip without OOM."""
+    try:
+        stream = sys.stdin.buffer
+    except AttributeError as exc:
+        raise ParseFailedError("stdin must provide a binary buffer") from exc
+    chunks: list[bytes] = []
+    remaining = max_bytes + 1
+    while remaining > 0:
+        try:
+            chunk = stream.read(remaining)
+        except OSError as exc:
+            raise ParseFailedError("stdin could not be read", detail=str(exc)[:120]) from exc
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _read_check_response(path_text: str) -> object:
+    if path_text == "-":
+        return load_json(_read_bounded_stdin(_LIMITS.max_file_bytes), _LIMITS)
+    _, doc = _read_document(path_text)
+    return doc
 
 
 def _validate_document(path: Path, doc: object) -> str:
@@ -242,11 +288,11 @@ def _emit(
 
 
 def _run_check(args: argparse.Namespace) -> int:
-    _, doc = _read_document(args.response)
-    if not isinstance(doc, dict):
-        raise SchemaInvalidError("response document must be an object")
     contract = _load_contract(args.contract)
     clock = _parse_now(args.now)
+    doc = _read_check_response(args.response)
+    if not isinstance(doc, dict):
+        raise SchemaInvalidError("response document must be an object")
     normalization, evaluation = _normalize_and_evaluate(doc, contract, clock)
     _emit(args.format, normalization, evaluation, contract, clock, args.redact)
     return EXIT_OK if evaluation.decision is Decision.SEALED else EXIT_BLOCKED
@@ -333,7 +379,22 @@ def _replay_rejection(
 def _run_replay(args: argparse.Namespace) -> int:
     clock = _parse_now(args.now)
     all_matched = True
-    for fixture_path in args.fixtures:
+    fixture_paths: list[str] = []
+    for fixture in args.fixtures:
+        path = Path(fixture)
+        if path.is_dir():
+            children = sorted(
+                child for child in path.iterdir()
+                if child.is_file() and child.suffix in {".yaml", ".yml"}
+            )
+            if not children:
+                raise InvalidArgumentError(
+                    "fixture directory contains no YAML files", detail=fixture
+                )
+            fixture_paths.extend(str(child) for child in children)
+        else:
+            fixture_paths.append(fixture)
+    for fixture_path in fixture_paths:
         if not _replay_one(fixture_path, args.format, clock, args.redact):
             all_matched = False
     return EXIT_OK if all_matched else EXIT_BLOCKED

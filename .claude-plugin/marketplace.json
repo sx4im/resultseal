@@ -9,7 +9,10 @@
     {
       "name": "resultseal",
       "source": "./plugins/resultseal",
-      "description": "Block empty, partial, errored and unverified MCP tool results before Claude states them as fact."
+      "description": "Block empty, partial, errored and unverified MCP tool results before Claude states them as fact.",
+      "category": "development",
+      "tags": ["mcp", "hooks", "guardrails", "validation", "tool-calling", "hallucination"],
+      "homepage": "https://sx4im.github.io/resultseal/"
     }
   ]
 }

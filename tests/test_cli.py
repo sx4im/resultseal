@@ -12,13 +12,29 @@ import pytest
 
 from resultseal import __version__
 from resultseal.canonical import decision_fingerprint
-from resultseal.cli import _color_verdict, main
+from resultseal.cli import _build_parser, _color_verdict, main
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "fixtures"
 EXAMPLES = REPO_ROOT / "examples"
 
 CLOCK = "--now=2026-08-21T12:00:00Z"
+
+
+def test_cli_arguments_have_help_text() -> None:
+    parser = _build_parser()
+    assert parser._subparsers is not None
+    subparsers = parser._subparsers._group_actions[0]
+    for command in subparsers.choices.values():  # type: ignore[attr-defined]
+        for action in command._actions:
+            if action.dest != "help":
+                assert action.help
+
+
+def test_check_help_mentions_unsafe_exit_code(capsys) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["check", "--help"])
+    assert "3 unsafe input" in capsys.readouterr().out
 
 
 def test_verdict_color_requires_tty(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -30,19 +46,54 @@ def test_verdict_color_requires_tty(monkeypatch, capsys) -> None:  # type: ignor
 
 
 def test_check_reads_response_from_stdin(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
-    data = (EXAMPLES / "mcp_result.json").read_bytes()
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
-    assert main(["check", "-", "--contract", str(EXAMPLES / "customer_contract.json")]) == 0
-    assert capsys.readouterr().out
+    response_path = EXAMPLES / "mcp_result.json"
+    contract_path = EXAMPLES / "customer_contract.json"
+    assert main(["check", str(response_path), "--contract", str(contract_path), CLOCK]) == 0
+    file_out = capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(response_path.read_bytes())))
+    assert main(["check", "-", "--contract", str(contract_path), CLOCK]) == 0
+    stdin_out = capsys.readouterr().out
+    assert stdin_out == file_out
+    assert json.loads(stdin_out)["decision"] == "sealed"
 
 
 def test_check_rejects_stdin_contract() -> None:
     assert main(["check", str(EXAMPLES / "mcp_result.json"), "--contract", "-"]) == 2
+    assert main(["check", "-", "--contract", "-"]) == 2
 
 
 def test_check_invalid_stdin_json(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"not json")))
     assert main(["check", "-", "--contract", str(EXAMPLES / "customer_contract.json")]) == 2
+
+
+def test_check_oversized_stdin_exits_three(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+    class BoundedBuffer:
+        def __init__(self) -> None:
+            self._done = False
+
+        def read(self, n: int | None = None) -> bytes:
+            assert n is not None and n > 0
+            if self._done:
+                return b""
+            self._done = True
+            return b"a" * n
+
+    class FakeStdin:
+        buffer = BoundedBuffer()
+
+    monkeypatch.setattr(sys, "stdin", FakeStdin())
+    contract_path = EXAMPLES / "customer_contract.json"
+    assert main(["check", "-", "--contract", str(contract_path), CLOCK]) == 3
+    assert "LIMIT_EXCEEDED" in capsys.readouterr().err
+
+
+def test_validate_does_not_read_stdin(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.chdir(tmp_path)
+    data = (EXAMPLES / "minimal_contract.json").read_bytes()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert main(["validate", "-"]) == 2
 
 
 def test_no_color_disables_verdict_color(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -233,6 +284,18 @@ def test_replay_every_shipped_fixture_in_one_run(capsys) -> None:  # type: ignor
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == len(fixtures)
     assert all(line.startswith("MATCH: ") for line in lines)
+
+
+def test_replay_directory_matches_shipped_fixtures(capsys) -> None:  # type: ignore[no-untyped-def]
+    fixtures = sorted(FIXTURES.glob("*.yaml"))
+    assert main(["replay", str(FIXTURES), CLOCK]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(fixtures)
+    assert all(line.startswith("MATCH: ") for line in lines)
+
+
+def test_replay_empty_directory_is_invalid(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    assert main(["replay", str(tmp_path), CLOCK]) == 2
 
 
 def test_replay_rejection_with_wrong_code_is_a_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
