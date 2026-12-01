@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import runpy
 import sys
@@ -42,6 +43,57 @@ def test_verdict_color_requires_tty(monkeypatch, capsys) -> None:  # type: ignor
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     assert _color_verdict("sealed") == "\033[32msealed\033[0m"
     assert _color_verdict("MISMATCH") == "\033[31mMISMATCH\033[0m"
+
+
+def test_check_reads_response_from_stdin(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+    response_path = EXAMPLES / "mcp_result.json"
+    contract_path = EXAMPLES / "customer_contract.json"
+    assert main(["check", str(response_path), "--contract", str(contract_path), CLOCK]) == 0
+    file_out = capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(response_path.read_bytes())))
+    assert main(["check", "-", "--contract", str(contract_path), CLOCK]) == 0
+    stdin_out = capsys.readouterr().out
+    assert stdin_out == file_out
+    assert json.loads(stdin_out)["decision"] == "sealed"
+
+
+def test_check_rejects_stdin_contract() -> None:
+    assert main(["check", str(EXAMPLES / "mcp_result.json"), "--contract", "-"]) == 2
+    assert main(["check", "-", "--contract", "-"]) == 2
+
+
+def test_check_invalid_stdin_json(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"not json")))
+    assert main(["check", "-", "--contract", str(EXAMPLES / "customer_contract.json")]) == 2
+
+
+def test_check_oversized_stdin_exits_three(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+    class BoundedBuffer:
+        def __init__(self) -> None:
+            self._done = False
+
+        def read(self, n: int | None = None) -> bytes:
+            assert n is not None and n > 0
+            if self._done:
+                return b""
+            self._done = True
+            return b"a" * n
+
+    class FakeStdin:
+        buffer = BoundedBuffer()
+
+    monkeypatch.setattr(sys, "stdin", FakeStdin())
+    contract_path = EXAMPLES / "customer_contract.json"
+    assert main(["check", "-", "--contract", str(contract_path), CLOCK]) == 3
+    assert "LIMIT_EXCEEDED" in capsys.readouterr().err
+
+
+def test_validate_does_not_read_stdin(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.chdir(tmp_path)
+    data = (EXAMPLES / "minimal_contract.json").read_bytes()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert main(["validate", "-"]) == 2
 
 
 def test_no_color_disables_verdict_color(monkeypatch) -> None:  # type: ignore[no-untyped-def]

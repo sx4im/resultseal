@@ -173,6 +173,9 @@ From a repository checkout, `resultseal` also evaluates the shipped examples and
 # A complete MCP result seals (exit 0)
 resultseal check examples/mcp_result.json --contract examples/customer_contract.json
 
+# Responses can also be piped through stdin
+cat examples/mcp_result.json | resultseal check - --contract examples/customer_contract.json
+
 # An HTTP 200 with an empty body blocks (exit 1)
 resultseal check examples/http_empty.json --contract examples/customer_contract.json --format md
 

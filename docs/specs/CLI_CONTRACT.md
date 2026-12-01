@@ -18,6 +18,9 @@ and the run continues.
 
 JSON output must have stable key ordering and no nondeterministic fields unless explicitly requested. Markdown output must show input, normalized state, claim, decision, reason codes, and evidence references. Errors must be actionable and must never be silently swallowed.
 
+`resultseal check - --contract PATH` reads the response JSON from stdin.
+The contract must remain a file path; `--contract -` is invalid.
+
 ## CLI safety
 
 The CLI must not accept arbitrary Python expressions, shell fragments, URLs, remote references, or dynamic imports through configuration. All input is treated as untrusted data.

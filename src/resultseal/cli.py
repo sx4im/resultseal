@@ -90,7 +90,9 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     check_parser.add_argument(
-        "response", type=str, help="Response file (JSON or YAML) to evaluate."
+        "response",
+        type=str,
+        help="Response file (JSON or YAML) to evaluate, or '-' for JSON on stdin.",
     )
     check_parser.add_argument(
         "--contract", required=True, type=str, help="Contract file (JSON or YAML)."
@@ -175,6 +177,33 @@ def _read_document(path_text: str) -> tuple[Path, object]:
     return path, load_json(data, _LIMITS)
 
 
+def _read_bounded_stdin(max_bytes: int) -> bytes:
+    """Read at most ``max_bytes + 1`` bytes so size limits trip without OOM."""
+    try:
+        stream = sys.stdin.buffer
+    except AttributeError as exc:
+        raise ParseFailedError("stdin must provide a binary buffer") from exc
+    chunks: list[bytes] = []
+    remaining = max_bytes + 1
+    while remaining > 0:
+        try:
+            chunk = stream.read(remaining)
+        except OSError as exc:
+            raise ParseFailedError("stdin could not be read", detail=str(exc)[:120]) from exc
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _read_check_response(path_text: str) -> object:
+    if path_text == "-":
+        return load_json(_read_bounded_stdin(_LIMITS.max_file_bytes), _LIMITS)
+    _, doc = _read_document(path_text)
+    return doc
+
+
 def _validate_document(path: Path, doc: object) -> str:
     if not isinstance(doc, dict):
         raise SchemaInvalidError("document must be an object")
@@ -197,6 +226,8 @@ def _run_validate(args: argparse.Namespace) -> int:
 
 
 def _load_contract(path_text: str) -> Contract:
+    if path_text == "-":
+        raise InvalidArgumentError("--contract does not accept stdin")
     return load_contract_file(Path(path_text), _LIMITS)
 
 
@@ -257,11 +288,11 @@ def _emit(
 
 
 def _run_check(args: argparse.Namespace) -> int:
-    _, doc = _read_document(args.response)
-    if not isinstance(doc, dict):
-        raise SchemaInvalidError("response document must be an object")
     contract = _load_contract(args.contract)
     clock = _parse_now(args.now)
+    doc = _read_check_response(args.response)
+    if not isinstance(doc, dict):
+        raise SchemaInvalidError("response document must be an object")
     normalization, evaluation = _normalize_and_evaluate(doc, contract, clock)
     _emit(args.format, normalization, evaluation, contract, clock, args.redact)
     return EXIT_OK if evaluation.decision is Decision.SEALED else EXIT_BLOCKED
