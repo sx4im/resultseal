@@ -394,12 +394,15 @@ class Contract:
             "target_ref",
             "not_found_sentinel",
             "effect_evidence_required",
+            "$schema",
         }
         unknown = set(raw) - allowed
         if unknown:
             raise ContractInvalidError(
                 "unknown contract fields", detail=", ".join(sorted(unknown))
             )
+        if "$schema" in raw and not isinstance(raw["$schema"], str):
+            raise ContractInvalidError("field '$schema' must be a string")
         missing = {"schema_version", "claim_type", "required_fields", "freshness",
                    "source_ref", "target_ref"} - set(raw)
         if missing:
