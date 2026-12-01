@@ -68,7 +68,7 @@ dev = [
   "build>=1.2,<2",
   # Test-only: validates shipped examples/fixtures against schemas/*.json
   # in tests/test_schemas.py. Never imported by src/.
-  "jsonschema>=4,<5",
+  "jsonschema>=4.26.0,<5",
 ]
 
 [project.scripts]
