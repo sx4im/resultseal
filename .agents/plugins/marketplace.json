@@ -1,11 +1,13 @@
 {
   "name": "resultseal",
+  "description": "Deterministic MCP tool-result validation plugin for Codex.",
   "interface": {
     "displayName": "ResultSeal"
   },
   "plugins": [
     {
       "name": "resultseal",
+      "description": "Block empty, partial, errored and unverified MCP tool results before Codex states them as fact.",
       "source": {
         "source": "local",
         "path": "./plugins/resultseal"

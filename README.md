@@ -56,7 +56,18 @@ unverified results are blocked by default.
 | A record for `customer:7` when you asked for `customer:42` | Answers about the wrong customer | blocked: `TARGET_MISMATCH` |
 | A non-empty effect result without `evidence_refs`, when the contract requires them | "Done." | blocked: `UNVERIFIED_EFFECT` |
 
-Several of these cases are presets in the [playground](https://sx4im.github.io/resultseal/).
+Several of these cases are presets in the [playground](https://sx4im.github.io/resultseal/) — jump straight to [empty SQL `[]`](https://sx4im.github.io/resultseal/?preset=empty_sql), [Slack HTTP 200 `ok: false`](https://sx4im.github.io/resultseal/?preset=slack_ok_false), or [MCP `isError: true`](https://sx4im.github.io/resultseal/?preset=mcp_error).
+
+## Why schema validation isn't enough
+
+Typed schemas (`Pydantic`, `Instructor`, JSON Schema) and HTTP status codes validate shape and transport, not whether a result may back a claim. `list[Customer]` accepts `[]`, and HTTP `200` accepts `{"ok": false, "error": "channel_not_found"}`. ResultSeal checks the semantic boundary deterministically before the LLM sees the payload:
+
+| Layer / Tool | What it validates | How ResultSeal pairs with it |
+|---|---|---|
+| **Pydantic / Instructor** | Types and structure of parsed fields | Blocks valid-typed empties (`[]`, `Items: []`), HTTP 200 errors, and stale revisions. |
+| **Guardrails AI / NeMo Guardrails** | LLM prose, PII, toxicity, dialogue flows | Runs offline (`pyyaml` only, 0 LLM calls) on raw tool results before generation. |
+| **OpenAI `ToolOutputGuardrail`** | Callback hook attached to SDK tools | Provides the 10-step fail-closed contract engine across 7 frameworks. |
+| **MCP security hooks** | Prompt injection, tool poisoning, commands | Checks tool-data completeness via `PostToolUse` contracts; not a cryptographic receipt signer. |
 
 ## Install
 
@@ -149,8 +160,14 @@ resultseal.check(observe([]), not_found).sealed                       # -> False
 
 ### Check from the command line
 
-The following commands use files from a repository checkout. The CLI evaluates
-JSON or YAML files and uses exit codes, so it fits into CI:
+After `pip install resultseal`, you can run a self-contained CLI check with no repository checkout:
+
+```bash
+python -c 'import json, pathlib; pathlib.Path("/tmp/c.json").write_text(json.dumps({"schema_version":"1","claim_type":"found","required_fields":["customer_id"],"freshness":{"mode":"not_required"},"source_ref":"crm://db","target_ref":"customer:42"})); pathlib.Path("/tmp/r.json").write_text(json.dumps({"kind":"json","source_ref":"crm://db","target_ref":"customer:42","body":[]}))'
+resultseal check /tmp/r.json --contract /tmp/c.json   # exit 1: blocked (EMPTY_WITHOUT_NOT_FOUND_SENTINEL)
+```
+
+From a repository checkout, `resultseal` also evaluates the shipped examples and fixture suite directly:
 
 ```bash
 # A complete MCP result seals (exit 0)
@@ -297,12 +314,12 @@ rules are in [PROMOTION_RULES.md](https://github.com/sx4im/resultseal/blob/maste
 
 ## Fixtures from real backends
 
-[`fixtures/`](https://github.com/sx4im/resultseal/tree/master/fixtures/) holds 19 self-contained cases. Each one includes the
+[`fixtures/`](https://github.com/sx4im/resultseal/tree/master/fixtures/) holds 20 self-contained cases. Each one includes the
 input, the contract and the expected outcome. Every CI run replays all of
 them. They cover the core semantics and the response shapes that real
 backends produce when nothing matched: SQL empty result sets, Redis `nil`,
 Elasticsearch zero hits, DynamoDB `Items: []`, GraphQL `data: null` with
-errors, and structured HTTP 404 bodies. The
+errors, Slack HTTP 200 `ok: false`, and structured HTTP 404 bodies. The
 [fixture catalog](https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md) lists each case and why it
 seals or blocks.
 
@@ -355,10 +372,6 @@ python -m venv .venv && source .venv/bin/activate
 make install   # editable install with dev tools
 make all       # tests, ruff, mypy --strict, build
 ```
-
-<a href="https://github.com/sx4im/resultseal/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=sx4im/resultseal" alt="Contributors" />
-</a>
 
 ## License
 
