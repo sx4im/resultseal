@@ -85,7 +85,9 @@ def _build_parser() -> argparse.ArgumentParser:
     check_parser = subparsers.add_parser(
         "check", help="Normalize and evaluate one response against a contract."
     )
-    check_parser.add_argument("response", type=str)
+    check_parser.add_argument(
+        "response", type=str, help="JSON response file to evaluate, or '-' for stdin."
+    )
     check_parser.add_argument("--contract", required=True, type=str)
     _add_common_flags(check_parser, default_format="json")
     check_parser.set_defaults(func=_run_check)
@@ -140,6 +142,12 @@ def _parse_now(raw: str | None) -> ReferenceClock:
 
 
 def _read_document(path_text: str) -> tuple[Path, object]:
+    if path_text == "-":
+        try:
+            data = sys.stdin.buffer.read()
+        except AttributeError as exc:
+            raise ParseFailedError("stdin must provide a binary buffer") from exc
+        return Path("-"), load_json(data, _LIMITS)
     path = Path(path_text)
     try:
         data = path.read_bytes()
@@ -172,6 +180,8 @@ def _run_validate(args: argparse.Namespace) -> int:
 
 
 def _load_contract(path_text: str) -> Contract:
+    if path_text == "-":
+        raise InvalidArgumentError("--contract does not accept stdin")
     return load_contract_file(Path(path_text), _LIMITS)
 
 

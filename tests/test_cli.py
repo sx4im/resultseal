@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import runpy
 import sys
@@ -26,6 +27,22 @@ def test_verdict_color_requires_tty(monkeypatch, capsys) -> None:  # type: ignor
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     assert _color_verdict("sealed") == "\033[32msealed\033[0m"
     assert _color_verdict("MISMATCH") == "\033[31mMISMATCH\033[0m"
+
+
+def test_check_reads_response_from_stdin(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+    data = (EXAMPLES / "mcp_result.json").read_bytes()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    assert main(["check", "-", "--contract", str(EXAMPLES / "customer_contract.json")]) == 0
+    assert capsys.readouterr().out
+
+
+def test_check_rejects_stdin_contract() -> None:
+    assert main(["check", str(EXAMPLES / "mcp_result.json"), "--contract", "-"]) == 2
+
+
+def test_check_invalid_stdin_json(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"not json")))
+    assert main(["check", "-", "--contract", str(EXAMPLES / "customer_contract.json")]) == 2
 
 
 def test_no_color_disables_verdict_color(monkeypatch) -> None:  # type: ignore[no-untyped-def]
