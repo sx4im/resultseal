@@ -162,6 +162,9 @@ resultseal check examples/http_empty.json --contract examples/customer_contract.
 # Replay every shipped fixture against its recorded expectation
 resultseal replay fixtures/*.yaml
 
+# On Windows, a directory argument avoids shell glob expansion
+resultseal replay fixtures/
+
 # Validate a contract or fixture without evaluating anything
 resultseal validate examples/customer_contract.json
 ```
