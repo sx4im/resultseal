@@ -63,7 +63,7 @@ Security = "https://github.com/sx4im/resultseal/blob/master/SECURITY.md"
 [project.optional-dependencies]
 dev = [
   "pytest>=8,<10",
-  "ruff>=0.8,<1",
+  "ruff>=0.17.6,<1",
   "mypy>=1.13,<2",
   "build>=1.2,<2",
   # Test-only: validates shipped examples/fixtures against schemas/*.json
