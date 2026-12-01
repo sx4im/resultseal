@@ -9,7 +9,7 @@ const KINDS = ["http_json", "json", "yaml", "mcp", "stdio", "claim_only"];
 const CLAIM_TYPES = ["found", "not_found", "read_complete", "effect_observed", "task_complete"];
 const FRESHNESS_MODES = ["not_required", "source_version", "max_age_seconds"];
 const CONTRACT_KEYS = [
-  "schema_version", "claim_type", "required_fields", "freshness", "min_source_version",
+  "$schema", "schema_version", "claim_type", "required_fields", "freshness", "min_source_version",
   "source_ref", "target_ref", "not_found_sentinel", "effect_evidence_required",
 ];
 const REQUIRED_CONTRACT_KEYS = [
@@ -68,6 +68,9 @@ function loadContract(raw) {
   if (raw.schema_version !== "1") throw invalid("unsupported contract schema_version");
   const unknown = Object.keys(raw).filter((k) => !CONTRACT_KEYS.includes(k));
   if (unknown.length) throw invalid("unknown contract fields: " + unknown.sort().join(", "));
+  if (has(raw, "$schema") && typeof raw.$schema !== "string") {
+    throw invalid("field '$schema' must be a string");
+  }
   const missing = REQUIRED_CONTRACT_KEYS.filter((k) => !has(raw, k));
   if (missing.length) throw invalid("missing contract fields: " + missing.sort().join(", "));
 
