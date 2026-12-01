@@ -77,23 +77,39 @@ def _build_parser() -> argparse.ArgumentParser:
     version_parser.set_defaults(func=_run_version)
 
     validate_parser = subparsers.add_parser(
-        "validate", help="Validate contract or fixture documents."
+        "validate", help="Validate contract or fixture documents.",
+        epilog="Exit codes: 0 valid, 2 invalid input, 3 unsafe input.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    validate_parser.add_argument("path", type=str)
+    validate_parser.add_argument("path", type=str, help="Contract or fixture file to validate.")
     validate_parser.set_defaults(func=_run_validate)
 
     check_parser = subparsers.add_parser(
-        "check", help="Normalize and evaluate one response against a contract."
+        "check", help="Normalize and evaluate one response against a contract.",
+        epilog="Exit codes: 0 sealed, 1 blocked/unknown, 2 invalid invocation, 3 unsafe input.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    check_parser.add_argument("response", type=str)
-    check_parser.add_argument("--contract", required=True, type=str)
+    check_parser.add_argument(
+        "response", type=str, help="Response file (JSON or YAML) to evaluate."
+    )
+    check_parser.add_argument(
+        "--contract", required=True, type=str, help="Contract file (JSON or YAML)."
+    )
     _add_common_flags(check_parser, default_format="json")
     check_parser.set_defaults(func=_run_check)
 
     replay_parser = subparsers.add_parser(
-        "replay", help="Replay deterministic fixture(s) against their expectations."
+        "replay",
+        help="Replay deterministic fixture(s) against their expectations.",
+        epilog=(
+            "Exit codes: 0 every expectation matched, 1 mismatch, "
+            "2 invalid fixture, 3 unsafe fixture."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    replay_parser.add_argument("fixtures", nargs="+", type=str)
+    replay_parser.add_argument(
+        "fixtures", nargs="+", type=str, help="Fixture files or directories to replay."
+    )
     _add_common_flags(replay_parser, default_format="md")
     replay_parser.set_defaults(func=_run_replay)
 
@@ -101,9 +117,18 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _add_common_flags(parser: argparse.ArgumentParser, *, default_format: str) -> None:
-    parser.add_argument("--format", choices=("json", "md"), default=default_format)
+    parser.add_argument(
+        "--format", choices=("json", "md"), default=default_format,
+        help="Output format (default: %(default)s).",
+    )
     parser.add_argument("--now", type=str, default=None, help="ISO-8601 reference clock.")
-    parser.add_argument("--redact", action="append", default=[], metavar="FIELD")
+    parser.add_argument(
+        "--redact",
+        action="append",
+        default=[],
+        metavar="FIELD",
+        help="Redact FIELD from output before fingerprinting; may be repeated.",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -11,13 +11,29 @@ import pytest
 
 from resultseal import __version__
 from resultseal.canonical import decision_fingerprint
-from resultseal.cli import _color_verdict, main
+from resultseal.cli import _build_parser, _color_verdict, main
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "fixtures"
 EXAMPLES = REPO_ROOT / "examples"
 
 CLOCK = "--now=2026-08-21T12:00:00Z"
+
+
+def test_cli_arguments_have_help_text() -> None:
+    parser = _build_parser()
+    assert parser._subparsers is not None
+    subparsers = parser._subparsers._group_actions[0]
+    for command in subparsers.choices.values():  # type: ignore[attr-defined]
+        for action in command._actions:
+            if action.dest != "help":
+                assert action.help
+
+
+def test_check_help_mentions_unsafe_exit_code(capsys) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["check", "--help"])
+    assert "3 unsafe input" in capsys.readouterr().out
 
 
 def test_verdict_color_requires_tty(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
