@@ -171,12 +171,14 @@ def test_playground_presets_match_engine_and_their_labels() -> None:
 
 def test_pages_static_seo_and_assets_are_in_sync() -> None:
     docs = REPO_ROOT / "docs"
-    for name in (".nojekyll", "sitemap.xml", "llms.txt", "logo-80.png"):
+    for name in (".nojekyll", "sitemap.xml", "llms.txt", "logo-80.png", "logo-112.png"):
         assert (docs / name).is_file(), name
     assert (docs / "logo-80.png").stat().st_size < 20_000
+    assert (docs / "logo-112.png").stat().st_size < 20_000
 
     html = (docs / "index.html").read_text(encoding="utf-8")
     assert "logo-80.png" in html
+    assert "logo-112.png" in html
     assert "URLSearchParams" in html
 
     ld_match = re.search(

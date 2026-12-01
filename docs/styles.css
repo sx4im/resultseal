@@ -65,7 +65,7 @@ a {
 }
 
 [id] {
-  scroll-margin-top: 76px;
+  scroll-margin-top: 86px;
 }
 
 .sr-only {
@@ -109,7 +109,8 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 58px;
+  min-height: 68px;
+  padding-block: 6px;
   min-width: 0;
 }
 
@@ -119,7 +120,7 @@ a {
   gap: 10px;
   color: var(--text-bright);
   font-weight: 700;
-  font-size: 15px;
+  font-size: 16.5px;
   letter-spacing: -0.015em;
   text-decoration: none;
   white-space: nowrap;
@@ -128,6 +129,8 @@ a {
 
 .brand img {
   display: block;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
 }
 
@@ -242,6 +245,31 @@ a {
 
   .nav-toggle {
     display: inline-flex;
+  }
+}
+
+@media (max-width: 390px) {
+  .topbar-inner {
+    gap: 8px;
+  }
+
+  .brand {
+    gap: 8px;
+    font-size: 14px;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .topbar-link {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  .nav-toggle {
+    width: 34px;
+    height: 34px;
   }
 }
 
