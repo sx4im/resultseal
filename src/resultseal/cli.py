@@ -323,7 +323,22 @@ def _replay_rejection(
 def _run_replay(args: argparse.Namespace) -> int:
     clock = _parse_now(args.now)
     all_matched = True
-    for fixture_path in args.fixtures:
+    fixture_paths: list[str] = []
+    for fixture in args.fixtures:
+        path = Path(fixture)
+        if path.is_dir():
+            children = sorted(
+                child for child in path.iterdir()
+                if child.is_file() and child.suffix in {".yaml", ".yml"}
+            )
+            if not children:
+                raise InvalidArgumentError(
+                    "fixture directory contains no YAML files", detail=fixture
+                )
+            fixture_paths.extend(str(child) for child in children)
+        else:
+            fixture_paths.append(fixture)
+    for fixture_path in fixture_paths:
         if not _replay_one(fixture_path, args.format, clock, args.redact):
             all_matched = False
     return EXIT_OK if all_matched else EXIT_BLOCKED
