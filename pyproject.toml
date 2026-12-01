@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "resultseal"
 dynamic = ["version"]
-description = "Deterministic observation-integrity contracts for AI-agent tool results"
+description = "Deterministic Python validation for AI-agent and MCP tool results — block empty [], HTTP 200 errors, stale cache, and partial responses"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -33,14 +33,18 @@ keywords = [
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
+  "Environment :: Console",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Topic :: Security",
+  "Topic :: Software Development :: Libraries :: Python Modules",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Topic :: Software Development :: Quality Assurance",
   "Topic :: Software Development :: Testing",
@@ -54,12 +58,13 @@ Documentation = "https://github.com/sx4im/resultseal#readme"
 Repository = "https://github.com/sx4im/resultseal"
 Issues = "https://github.com/sx4im/resultseal/issues"
 Changelog = "https://github.com/sx4im/resultseal/blob/master/CHANGELOG.md"
+Security = "https://github.com/sx4im/resultseal/blob/master/SECURITY.md"
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8,<10",
   "ruff>=0.8,<1",
-  "mypy>=1.13,<2",
+  "mypy>=1.13,<3",
   "build>=1.2,<2",
   # Test-only: validates shipped examples/fixtures against schemas/*.json
   # in tests/test_schemas.py. Never imported by src/.

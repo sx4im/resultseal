@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Pages playground (`docs/index.html`, `docs/playground.js`) gains URL
+  `?preset=` deep links, four additional real-backend presets (Slack HTTP 200
+  `ok: false`, GraphQL HTTP 200 errors, DynamoDB empty `Query`, Redis `nil`),
+  JSON-LD metadata, static crawlable documentation covering all 20 fixtures and
+  12 reason codes, `docs/.nojekyll`, `docs/sitemap.xml`, `docs/llms.txt`, and an
+  optimized `docs/logo-80.png` header asset.
+- Discovery manifests `skills.sh.json` and `context7.json`, plus
+  `.github/dependabot.yml` for GitHub Actions and `pip` dependency updates.
+
+### Changed
+
+- Updated `pyproject.toml` summary, Trove classifiers, and `Security` URL, plus
+  `README.md` comparison table, standalone CLI quickstart, and 20-fixture count.
+- Expanded Claude Code and Codex plugin/marketplace metadata and symptom-driven
+  trigger description in `plugins/resultseal/skills/resultseal-contracts/SKILL.md`.
+
 ## [0.3.0] — 2026-11-23
 
 ### Added

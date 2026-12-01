@@ -232,6 +232,18 @@ def test_replay_every_shipped_fixture_in_one_run(capsys) -> None:  # type: ignor
     assert all(line.startswith("MATCH: ") for line in lines)
 
 
+def test_replay_directory_matches_shipped_fixtures(capsys) -> None:  # type: ignore[no-untyped-def]
+    fixtures = sorted(FIXTURES.glob("*.yaml"))
+    assert main(["replay", str(FIXTURES), CLOCK]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(fixtures)
+    assert all(line.startswith("MATCH: ") for line in lines)
+
+
+def test_replay_empty_directory_is_invalid(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    assert main(["replay", str(tmp_path), CLOCK]) == 2
+
+
 def test_replay_rejection_with_wrong_code_is_a_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
     raw = (FIXTURES / "unsafe-input.yaml").read_text(encoding="utf-8").replace(
         "- UNSAFE_INPUT", "- PARSE_FAILED"

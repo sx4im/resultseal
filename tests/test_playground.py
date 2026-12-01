@@ -8,6 +8,7 @@ and reason codes must be identical. Skipped when Node is not installed.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -166,3 +167,29 @@ def test_playground_presets_match_engine_and_their_labels() -> None:
         engine = _python_verdict(preset["raw"], preset["contract"])
         assert _js_verdict(js_result) == engine, key
         assert engine.get("decision") == preset["expect"], key
+
+
+def test_pages_static_seo_and_assets_are_in_sync() -> None:
+    docs = REPO_ROOT / "docs"
+    for name in (".nojekyll", "sitemap.xml", "llms.txt", "logo-80.png"):
+        assert (docs / name).is_file(), name
+    assert (docs / "logo-80.png").stat().st_size < 20_000
+
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    assert "logo-80.png" in html
+    assert "URLSearchParams" in html
+
+    ld_match = re.search(
+        r'<script type="application/ld\+json">\s*(.*?)\s*</script>',
+        html,
+        flags=re.DOTALL,
+    )
+    assert ld_match is not None
+    ld_data = json.loads(ld_match.group(1))
+    assert any(
+        isinstance(node, dict) and node.get("@type") == "SoftwareSourceCode"
+        for node in ld_data.get("@graph", [])
+    )
+
+    for fixture in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
+        assert fixture.name in html, f"{fixture.name} missing from docs/index.html"
