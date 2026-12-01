@@ -214,8 +214,9 @@ def test_replay_every_shipped_fixture_in_one_run(capsys) -> None:  # type: ignor
     fixtures = sorted(FIXTURES.glob("*.yaml"))
     assert main(["replay", *map(str, fixtures), CLOCK]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == len(fixtures)
-    assert all(line.startswith("MATCH: ") for line in lines)
+    assert len(lines) == len(fixtures) + 1
+    assert all(line.startswith("MATCH: ") for line in lines[:-1])
+    assert lines[-1] == f"{len(fixtures)} fixtures: {len(fixtures)} matched, 0 mismatched"
 
 
 def test_replay_rejection_with_wrong_code_is_a_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
@@ -249,6 +250,24 @@ def test_replay_mismatch_exits_one(tmp_path, capsys) -> None:  # type: ignore[no
     path = write(tmp_path, "tampered.yaml", raw)
     assert main(["replay", str(path), CLOCK]) == 1
     assert "MISMATCH" in capsys.readouterr().out
+
+
+def test_replay_summary_counts_a_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    raw = (FIXTURES / "empty-result.yaml").read_text(encoding="utf-8").replace(
+        "decision: blocked", "decision: sealed"
+    )
+    path = write(tmp_path, "tampered.yaml", raw)
+    assert main(["replay", str(path), CLOCK]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == "1 fixture: 0 matched, 1 mismatched"
+
+
+def test_replay_json_has_no_summary_line(capsys) -> None:  # type: ignore[no-untyped-def]
+    fixtures = sorted(FIXTURES.glob("*.yaml"))
+    assert main(["replay", *map(str, fixtures), CLOCK, "--format", "json"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == len(fixtures)
+    assert all(json.loads(line) for line in lines)
 
 
 def test_replay_json_deterministic_across_runs(capsys) -> None:  # type: ignore[no-untyped-def]

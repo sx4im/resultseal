@@ -322,11 +322,19 @@ def _replay_rejection(
 
 def _run_replay(args: argparse.Namespace) -> int:
     clock = _parse_now(args.now)
-    all_matched = True
+    matched = 0
+    mismatched = 0
     for fixture_path in args.fixtures:
-        if not _replay_one(fixture_path, args.format, clock, args.redact):
-            all_matched = False
-    return EXIT_OK if all_matched else EXIT_BLOCKED
+        if _replay_one(fixture_path, args.format, clock, args.redact):
+            matched += 1
+        else:
+            mismatched += 1
+    if args.format == "md":
+        # JSON output stays one record per fixture so scripts can parse it.
+        count = len(args.fixtures)
+        noun = "fixture" if count == 1 else "fixtures"
+        print(f"{count} {noun}: {matched} matched, {mismatched} mismatched")
+    return EXIT_OK if mismatched == 0 else EXIT_BLOCKED
 
 
 if __name__ == "__main__":

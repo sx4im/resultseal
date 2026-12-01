@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- `resultseal replay` prints a final summary line in `md` output
+  (`20 fixtures: 20 matched, 0 mismatched`), so a single mismatch no longer
+  needs to be found by scrolling. `--format json` is unchanged.
+
 ## [0.3.0] — 2026-11-23
 
 ### Added
