@@ -12,6 +12,7 @@ import yaml
 
 from resultseal.normalize import normalize
 from resultseal.rules import ReferenceClock
+from resultseal.scaffold import infer_contract, list_templates, render_template
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMAS = REPO_ROOT / "schemas"
@@ -80,3 +81,39 @@ def test_embedded_fixture_contracts_validate(fixture: Path) -> None:
     doc = yaml.safe_load(fixture.read_text(encoding="utf-8"))
     if isinstance(doc, dict) and isinstance(doc.get("contract"), dict):
         jsonschema.validate(doc["contract"], _load_schema("contract.v1.json"))
+
+
+@pytest.mark.parametrize("template_name", list_templates())
+def test_scaffold_templates_validate_against_contract_schema(template_name: str) -> None:
+    doc = json.loads(render_template(template_name))
+    jsonschema.validate(doc, _load_schema("contract.v1.json"))
+
+
+@pytest.mark.parametrize(
+    ("samples", "kwargs"),
+    [
+        ([{"id": 1, "name": "Ada"}], {"tool_name": "mcp__crm__get_customer"}),
+        ([[{"id": 1}]], {"tool_name": "mcp__crm__list"}),
+        (
+            [{"content": [{"type": "text", "text": '{"number": 1}'}], "isError": False}],
+            {"tool_name": "mcp__github__get_issue"},
+        ),
+        (
+            [{"status_code": 200, "body": {"ok": True}}],
+            {"tool_name": "mcp__deploy__run", "claim_type": "effect_observed"},
+        ),
+        (
+            [{"status": "NOT_FOUND"}],
+            {
+                "tool_name": "mcp__crm__find",
+                "claim_type": "not_found",
+                "not_found_sentinel": "NOT_FOUND",
+            },
+        ),
+    ],
+)
+def test_inferred_contracts_validate_against_contract_schema(
+    samples: list[object], kwargs: dict[str, str]
+) -> None:
+    doc = json.loads(infer_contract(samples, **kwargs))
+    jsonschema.validate(doc, _load_schema("contract.v1.json"))

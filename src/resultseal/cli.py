@@ -4,6 +4,8 @@ Commands and stable exit codes (CLI_CONTRACT.md):
 
 - ``resultseal version``                                  -> always 0
 - ``resultseal validate PATH``                            -> 0 valid / 2 invalid / 3 unsafe
+- ``resultseal init [SAMPLES ...]``                       -> 0 created or printed /
+                                                            2 invalid / 3 unsafe
 - ``resultseal check RESPONSE --contract C``              -> 0 sealed / 1 blocked-or-unknown /
                                                             2 invalid invocation / 3 unsafe
 - ``resultseal replay FIXTURE [FIXTURE ...]``             -> 0 expectations met / 1 mismatch /
@@ -44,6 +46,15 @@ from resultseal.report import (
 )
 from resultseal.rules import Evaluation, ReferenceClock, evaluate, format_clock
 from resultseal.safeio import load_json, load_yaml
+from resultseal.scaffold import (
+    default_contract_path,
+    get_template,
+    infer_contract,
+    infer_tool_name,
+    list_templates,
+    render_template,
+    write_contract_file,
+)
 
 EXIT_OK = 0
 EXIT_BLOCKED = 1
@@ -99,6 +110,83 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_common_flags(check_parser, default_format="json")
     check_parser.set_defaults(func=_run_check)
+
+    init_parser = subparsers.add_parser(
+        "init",
+        help="Scaffold a contract from a starter template or sample response(s).",
+        epilog="Exit codes: 0 created or printed, 2 invalid input or invocation, 3 unsafe input.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    init_parser.add_argument(
+        "samples",
+        nargs="*",
+        type=str,
+        help="Sample response file(s) (JSON or YAML), or '-' for JSON on stdin.",
+    )
+    init_parser.add_argument(
+        "--tool",
+        type=str,
+        default=None,
+        help="Tool name for the contract (names .resultseal/contracts/<tool>.json).",
+    )
+    init_parser.add_argument(
+        "--template",
+        type=str,
+        default=None,
+        help="Starter template name (see --list-templates).",
+    )
+    init_parser.add_argument(
+        "--list-templates",
+        action="store_true",
+        default=False,
+        help="List built-in starter templates and exit.",
+    )
+    init_parser.add_argument(
+        "--claim-type",
+        type=str,
+        default=None,
+        help=(
+            "Claim type for the contract: found, not_found, read_complete, "
+            "effect_observed, or task_complete."
+        ),
+    )
+    init_parser.add_argument(
+        "--source-ref",
+        type=str,
+        default=None,
+        help="Override the contract source_ref.",
+    )
+    init_parser.add_argument(
+        "--target-ref",
+        type=str,
+        default=None,
+        help="Override the contract target_ref.",
+    )
+    init_parser.add_argument(
+        "--not-found-sentinel",
+        type=str,
+        default=None,
+        help="Explicit not-found sentinel string for the contract.",
+    )
+    init_parser.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Write contract JSON to PATH instead of .resultseal/contracts/<tool>.json.",
+    )
+    init_parser.add_argument(
+        "--stdout",
+        action="store_true",
+        default=False,
+        help="Print contract JSON to stdout instead of writing a file.",
+    )
+    init_parser.add_argument(
+        "--force",
+        action="store_true",
+        default=False,
+        help="Overwrite an existing contract file.",
+    )
+    init_parser.set_defaults(func=_run_init)
 
     replay_parser = subparsers.add_parser(
         "replay",
@@ -197,7 +285,7 @@ def _read_bounded_stdin(max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def _read_check_response(path_text: str) -> object:
+def _read_input_document(path_text: str) -> object:
     if path_text == "-":
         return load_json(_read_bounded_stdin(_LIMITS.max_file_bytes), _LIMITS)
     _, doc = _read_document(path_text)
@@ -290,12 +378,78 @@ def _emit(
 def _run_check(args: argparse.Namespace) -> int:
     contract = _load_contract(args.contract)
     clock = _parse_now(args.now)
-    doc = _read_check_response(args.response)
+    doc = _read_input_document(args.response)
     if not isinstance(doc, dict):
         raise SchemaInvalidError("response document must be an object")
     normalization, evaluation = _normalize_and_evaluate(doc, contract, clock)
     _emit(args.format, normalization, evaluation, contract, clock, args.redact)
     return EXIT_OK if evaluation.decision is Decision.SEALED else EXIT_BLOCKED
+
+
+def _run_init(args: argparse.Namespace) -> int:
+    if args.list_templates:
+        if args.template or args.samples or args.out or args.stdout:
+            raise InvalidArgumentError(
+                "--list-templates cannot be combined with --template, samples, --out, or --stdout"
+            )
+        for name in list_templates():
+            spec = get_template(name)
+            print(f"{spec.name:<16} {spec.claim_type:<14} {spec.default_tool}")
+        return EXIT_OK
+
+    if args.out is not None and args.stdout:
+        raise InvalidArgumentError("--out and --stdout cannot be used together")
+    if args.out == "-":
+        raise InvalidArgumentError("--out does not accept '-'; use --stdout instead")
+    if args.template is not None and args.samples:
+        raise InvalidArgumentError("--template cannot be combined with sample files")
+    if args.template is None and not args.samples:
+        raise InvalidArgumentError("provide --template NAME or one or more sample files")
+
+    loaded_samples: list[object] = []
+    default_tool: str | None = None
+    if args.template is not None:
+        spec = get_template(args.template)
+        contract_text = render_template(
+            args.template,
+            tool_name=args.tool,
+            claim_type=args.claim_type,
+            source_ref=args.source_ref,
+            target_ref=args.target_ref,
+            not_found_sentinel=args.not_found_sentinel,
+        )
+        default_tool = spec.default_tool
+    else:
+        if args.samples.count("-") > 1:
+            raise InvalidArgumentError("stdin '-' may be specified at most once")
+        loaded_samples = [_read_input_document(sample) for sample in args.samples]
+        contract_text = infer_contract(
+            loaded_samples,
+            tool_name=args.tool,
+            claim_type=args.claim_type if args.claim_type is not None else "found",
+            source_ref=args.source_ref,
+            target_ref=args.target_ref,
+            not_found_sentinel=args.not_found_sentinel,
+        )
+
+    if args.stdout:
+        sys.stdout.write(contract_text)
+        return EXIT_OK
+
+    if args.out is not None:
+        out_path = Path(args.out)
+    else:
+        resolved_tool = args.tool or default_tool or infer_tool_name(loaded_samples)
+        if resolved_tool is None:
+            raise InvalidArgumentError(
+                "cannot determine contract filename without a tool name; "
+                "pass --tool, --out, or --stdout"
+            )
+        out_path = default_contract_path(resolved_tool)
+
+    write_contract_file(out_path, contract_text, force=args.force)
+    print(f"wrote {out_path}")
+    return EXIT_OK
 
 
 def _replay_one(

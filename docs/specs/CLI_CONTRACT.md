@@ -6,6 +6,7 @@ The executable is `resultseal`.
 |---|---|---|
 | `resultseal version` | Print package version | 0 |
 | `resultseal validate PATH` | Validate contracts or fixtures | 0 valid, 2 invalid input, 3 unsafe input |
+| `resultseal init [SAMPLES ...]` | Scaffold a contract from a starter template or sample response(s) | 0 created or printed, 2 invalid input or invocation, 3 unsafe input |
 | `resultseal check RESPONSE --contract CONTRACT` | Normalize and evaluate one response | 0 sealed, 1 blocked/unknown, 2 invalid invocation, 3 unsafe input |
 | `resultseal replay FIXTURE [FIXTURE ...]` | Run deterministic fixtures and print one result each; directory arguments expand to direct YAML files | 0 if every expected outcome matches, 1 any mismatch, 2 invalid fixture, 3 unsafe fixture document |
 
@@ -24,6 +25,12 @@ JSON output must have stable key ordering and no nondeterministic fields unless 
 
 `resultseal check - --contract PATH` reads the response JSON from stdin.
 The contract must remain a file path; `--contract -` is invalid.
+
+## Contract scaffolding (`init`)
+
+`resultseal init` creates validated v1 contract JSON either from a built-in starter template (`--template NAME`; see `--list-templates`) or by inferring `required_fields` from one or more JSON/YAML sample responses (using `-` at most once for bounded JSON on stdin). Sample inference is fail-closed: errored MCP responses (`isError: true`), HTTP statuses outside `200..399`, non-zero stdio exit codes, and empty payloads (`null`, `""`, `{}`, `[]`) exit `2`.
+
+By default `init` writes `.resultseal/contracts/<tool>.json` (validated against path traversal, exiting `3` on unsafe tool names) and refuses to overwrite an existing file unless `--force` is passed. Use `--out PATH` to choose another destination or `--stdout` to print the contract without writing a file. Optional overrides include `--tool`, `--claim-type`, `--source-ref`, `--target-ref`, and `--not-found-sentinel`.
 
 ## CLI safety
 

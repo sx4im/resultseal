@@ -360,3 +360,141 @@ def test_replay_redacted_json_fingerprint_matches_record(capsys) -> None:  # typ
     shown = record.pop("deterministic_fingerprint")
     assert record["source_ref"] == "[REDACTED]"
     assert decision_fingerprint(record) == shown
+
+
+# ------------------------------------------------------------------- init --
+
+
+def test_init_help_mentions_exit_codes(capsys) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["init", "--help"])
+    out = capsys.readouterr().out
+    assert "0 created or printed" in out
+    assert "2 invalid" in out
+    assert "3 unsafe input" in out
+
+
+def test_init_list_templates(capsys) -> None:  # type: ignore[no-untyped-def]
+    assert main(["init", "--list-templates"]) == 0
+    out = capsys.readouterr().out
+    for name in ("github-issue", "github-pr", "http-json", "not-found", "postgres-query"):
+        assert name in out
+
+
+def test_init_template_writes_default_path_and_validates(
+    tmp_path: Path, monkeypatch, capsys  # type: ignore[no-untyped-def]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "--template", "github-issue"]) == 0
+    capsys.readouterr()
+
+    written = tmp_path / ".resultseal" / "contracts" / "mcp__github__get_issue.json"
+    assert written.is_file()
+    doc = json.loads(written.read_text(encoding="utf-8"))
+    assert doc["required_fields"] == ["number", "title", "state"]
+    assert main(["validate", str(written)]) == 0
+
+    # Refuses to overwrite without --force.
+    assert main(["init", "--template", "github-issue"]) == 2
+    assert main(["init", "--template", "github-issue", "--force"]) == 0
+
+
+def test_init_template_stdout_writes_no_files(
+    tmp_path: Path, monkeypatch, capsys  # type: ignore[no-untyped-def]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "--template", "not-found", "--stdout"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["claim_type"] == "not_found"
+    assert doc["not_found_sentinel"] == "NOT_FOUND"
+    assert not (tmp_path / ".resultseal").exists()
+
+
+def test_init_infers_from_samples_and_roundtrips_check(
+    tmp_path: Path, capsys  # type: ignore[no-untyped-def]
+) -> None:
+    contract_path = tmp_path / "mcp_customer.json"
+    sample_path = EXAMPLES / "mcp_result.json"
+    assert main(["init", str(sample_path), "--out", str(contract_path)]) == 0
+    assert main(["validate", str(contract_path)]) == 0
+    capsys.readouterr()
+    assert main(["check", str(sample_path), "--contract", str(contract_path), CLOCK]) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == "sealed"
+
+
+def test_init_infers_intersection_across_json_and_yaml_samples(
+    tmp_path: Path, monkeypatch, capsys  # type: ignore[no-untyped-def]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    s1 = write(tmp_path, "s1.json", json.dumps({"id": 1, "name": "Ada", "extra": True}))
+    s2 = write(tmp_path, "s2.yaml", "id: 2\nname: Grace\nother: 9\n")
+    assert main(["init", str(s1), str(s2), "--tool", "mcp__crm__get_customer"]) == 0
+    capsys.readouterr()
+    written = tmp_path / ".resultseal" / "contracts" / "mcp__crm__get_customer.json"
+    doc = json.loads(written.read_text(encoding="utf-8"))
+    assert doc["required_fields"] == ["id", "name"]
+    assert doc["source_ref"] == "mcp://crm"
+    assert doc["target_ref"] == "crm:get_customer"
+
+
+def test_init_reads_single_stdin_sample_and_rejects_duplicate_stdin(
+    monkeypatch, capsys  # type: ignore[no-untyped-def]
+) -> None:
+    payload = json.dumps({"number": 7, "title": "Fix"}).encode("utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
+    assert main(["init", "-", "--tool", "mcp__github__get_issue", "--stdout"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["required_fields"] == ["number", "title"]
+
+    assert main(["init", "-", "-", "--tool", "mcp__github__get_issue", "--stdout"]) == 2
+    assert "INVALID_ARGUMENT" in capsys.readouterr().err
+
+
+def test_init_oversized_stdin_exits_three(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+    class BoundedBuffer:
+        def __init__(self) -> None:
+            self._done = False
+
+        def read(self, n: int | None = None) -> bytes:
+            assert n is not None and n > 0
+            if self._done:
+                return b""
+            self._done = True
+            return b"a" * n
+
+    class FakeStdin:
+        buffer = BoundedBuffer()
+
+    monkeypatch.setattr(sys, "stdin", FakeStdin())
+    assert main(["init", "-", "--tool", "mcp__github__get_issue", "--stdout"]) == 3
+    assert "LIMIT_EXCEEDED" in capsys.readouterr().err
+
+
+def test_init_unsafe_inputs_exit_three(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.chdir(tmp_path)
+    assert main(["init", "--template", "github-issue", "--tool", "../escape"]) == 3
+
+    evil_yaml = write(tmp_path, "evil.yaml", "id: !!python/object/apply:os.system ['x']\n")
+    assert main(["init", str(evil_yaml), "--tool", "mcp__x__y", "--stdout"]) == 3
+
+
+def test_init_invalid_invocations_and_refused_samples_exit_two(
+    tmp_path: Path, monkeypatch  # type: ignore[no-untyped-def]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    sample = write(tmp_path, "s.json", json.dumps({"id": 1}))
+    empty = write(tmp_path, "empty.json", json.dumps({}))
+    errored = write(
+        tmp_path, "err.json", json.dumps({"isError": True, "structuredContent": {"id": 1}})
+    )
+
+    assert main(["init"]) == 2
+    assert main(["init", "--template", "unknown", "--stdout"]) == 2
+    assert main(["init", "--template", "github-issue", str(sample)]) == 2
+    assert main(["init", "--template", "github-issue", "--out", "a.json", "--stdout"]) == 2
+    assert main(["init", "--template", "github-issue", "--out", "-"]) == 2
+    assert main(["init", "--list-templates", "--template", "github-issue"]) == 2
+    assert main(["init", "--template", "github-issue", "--claim-type", "bogus", "--stdout"]) == 2
+    assert main(["init", str(sample)]) == 2  # bare sample without --tool/--out/--stdout
+    assert main(["init", str(empty), "--tool", "mcp__a__b", "--stdout"]) == 2
+    assert main(["init", str(errored), "--tool", "mcp__a__b", "--stdout"]) == 2
