@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 CONTRACT_DIR = Path(".resultseal") / "contracts"
 CONTRACT_SUFFIXES = (".json", ".yaml", ".yml")
-UV_REQUIREMENT = "resultseal>=0.3,<1"
+UV_REQUIREMENT = "resultseal>=0.4,<1"
 
 
 def find_contract(event: dict[str, object]) -> Path | None:

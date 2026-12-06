@@ -394,3 +394,33 @@ decision, because both hosts pass a result through when a hook errors.
 Contract documents may include a string `$schema` hint for editor validation.
 The hint is accepted and ignored by evaluation, serialization, and
 fingerprinting; all other unknown fields remain invalid.
+
+## D38 — 2026-12-06 — Release 0.4.0: contract scaffolding, tool wrappers, and CI/observability output
+
+0.4.0 is a minor release focused on developer ergonomics, CI adoption, and
+structured observability while keeping the core promotion rules, reason codes,
+contract schema v1, offline/no-network guarantee, and single runtime dependency
+(`PyYAML`) unchanged:
+
+- **Contract scaffolding (`src/resultseal/scaffold.py`, `resultseal init`)**:
+  Generates validated v1 contract JSON from five built-in starter templates
+  (`github-issue`, `github-pr`, `postgres-query`, `http-json`, `not-found`) or
+  by fail-closed inference across one or more JSON/YAML/stdin sample responses.
+  Refuses errored/empty samples (`exit 2`), existing destinations without
+  `--force` (`exit 2`), and path-escaping tool names (`exit 3`).
+- **Drop-in Python wrappers (`src/resultseal/wrappers.py`)**: Exports
+  `seal_tool`, `seal_mcp_result`, `check_mcp_result`, and `mcp_adapter_input`
+  from the package root without adding any framework or MCP SDK dependency.
+  `@seal_tool` supports sync and async callables while preserving signature,
+  docstring, and annotations for framework decorators.
+- **CI and observability output (`report.py`, `api.py`, `cli.py`,
+  `resultseal_hook.py`)**: Adds deterministic `--format junit` and
+  `--format sarif` (SARIF 2.1.0) output to `resultseal replay`, exposes
+  `CheckResult.event()` / `BlockedObservation.event()` (`resultseal.decision`
+  and `resultseal.error` events without raw payloads or wall-clock timestamps),
+  and emits single-line canonical JSON decision/error events to `stderr` from
+  the Claude Code / Codex `PostToolUse` hook while preserving its `stdout`
+  block protocol.
+- **Version alignment**: Package (`_version.py`), Claude Code and Codex plugin
+  manifests, and Pages JSON-LD metadata advance to `0.4.0`; the hook's `uv`
+  requirement advances to `resultseal>=0.4,<1`.

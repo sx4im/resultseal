@@ -16,30 +16,61 @@
   <a href="https://sx4im.github.io/resultseal/"><img src="https://img.shields.io/badge/playground-live-blue.svg" alt="Live playground" /></a>
 </p>
 
-ResultSeal is a Python library and CLI for validating AI-agent tool results
-against explicit contracts. It handles JSON, HTTP responses, MCP tool results,
-and stdio output without calling a model or making network requests.
+ResultSeal is a Python library and CLI that checks AI-agent tool results
+against explicit contracts before a model turns them into factual claims.
+It handles JSON, HTTP responses, MCP tool results, and stdio output offline,
+with zero model calls and one runtime dependency (`PyYAML`).
 
-An agent asks a CRM tool for customer 42. The search returns `[]`, and the
-agent tells the user the customer does not exist. The HTTP status was 200,
-and a schema that permits lists accepts the response. Neither establishes
-that the lookup was complete enough to prove absence.
+```text
+# Tool response: HTTP 200, body: []  (valid JSON, valid list[Customer])
+Without ResultSeal:
+  HTTP 200 -> ok
+  list[Customer] -> []
+  Agent -> "Customer 42 does not exist."          # hallucinated absence
 
-ResultSeal sits between your tools and your model. You declare, per tool,
-what a result has to contain before it may back a claim. ResultSeal checks
-each raw result against that contract and either seals it or blocks
-it with a stable reason code. Empty, partial, stale, mismatched, errored and
-unverified results are blocked by default.
+With ResultSeal:
+  decision: blocked
+  truth_state: empty
+  reason_codes: ["EMPTY_WITHOUT_NOT_FOUND_SENTINEL"]
+  # Blocked before the model can state absence as fact.
+```
 
-- **Framework-neutral.** Plain Python and a CLI. There are examples
-  for LangChain, LangGraph, LlamaIndex, CrewAI, Pydantic-AI, smolagents and
-  AutoGen.
+Empty, partial, stale, mismatched, errored and unverified results are blocked
+by default.
+
+### 30-second quickstart
+
+```bash
+pip install resultseal
+
+# Scaffold a contract from a starter template or from a real tool response
+resultseal init --template github-issue
+resultseal init sample_response.json --tool mcp__crm__get_customer
+```
+
+```python
+import resultseal
+
+@resultseal.seal_tool("examples/customer_contract.json")
+def get_customer(customer_id: str) -> dict[str, str]:
+    return {"customer_id": customer_id, "name": "Ada"}
+
+get_customer("42")  # -> {'customer_id': '42', 'name': 'Ada'}
+```
+
+Or call `resultseal.seal(adapter_input, contract)` directly when you already
+have a normalized response dictionary.
+
+- **Framework-neutral.** Plain Python (`@seal_tool`, `seal`, `seal_mcp_result`,
+  `check`) and a CLI. Examples ship for LangChain, LangGraph, LlamaIndex,
+  CrewAI, Pydantic-AI, smolagents and AutoGen.
 - **Inside coding agents.** A [Claude Code and Codex plugin](https://github.com/sx4im/resultseal#claude-code-and-codex-plugin)
-  checks MCP tool results before the agent states them as fact.
-- **Deterministic.** The same input and reference clock always produce the
-  same decision and the same SHA-256 fingerprint. No model calls and no
-  network.
-- **Bounded input.** One runtime dependency (PyYAML). Custom YAML tags,
+  checks MCP tool results before the agent states them as fact and logs
+  compact JSON decision events to stderr.
+- **Deterministic & CI-ready.** The same input and reference clock always
+  produce the same decision and SHA-256 fingerprint. `resultseal replay` emits
+  Markdown, JSON, JUnit XML, or SARIF 2.1.0 for CI pipelines.
+- **Bounded input.** One runtime dependency (`PyYAML`). Custom YAML tags,
   anchors and aliases are refused, and contracts are data only.
 
 ## What it catches
@@ -158,13 +189,42 @@ resultseal.check(observe({"status": "NOT_FOUND"}), not_found).sealed  # -> True
 resultseal.check(observe([]), not_found).sealed                       # -> False
 ```
 
-### Check from the command line
+### Wrap tools and MCP results
 
-After `pip install resultseal`, you can run a self-contained CLI check with no repository checkout:
+Use `@seal_tool` to guard any sync or async tool function while preserving its
+signature, docstring, and annotations for framework decorators (`@tool`,
+`FunctionTool`, `@agent.tool_plain`). Use `seal_mcp_result` (or
+`check_mcp_result`) to check raw MCP dicts, SDK objects, or content-block lists
+directly without writing adapter boilerplate:
+
+```python
+mcp_response = {
+    "structuredContent": {"customer_id": "42", "name": "Ada"},
+    "isError": False,
+}
+mcp_payload = resultseal.seal_mcp_result(mcp_response, "examples/customer_contract.json")
+mcp_payload  # -> {'customer_id': '42', 'name': 'Ada'}
+```
+
+`CheckResult.event()` and `BlockedObservation.event()` return a compact
+structured decision event (metadata and reason codes only, never raw tool
+payloads) for telemetry and structured logging.
+
+### Check, scaffold, and replay from the command line
+
+After `pip install resultseal`, you can scaffold contracts and run checks with
+no repository checkout:
 
 ```bash
-python -c 'import json, pathlib; pathlib.Path("/tmp/c.json").write_text(json.dumps({"schema_version":"1","claim_type":"found","required_fields":["customer_id"],"freshness":{"mode":"not_required"},"source_ref":"crm://db","target_ref":"customer:42"})); pathlib.Path("/tmp/r.json").write_text(json.dumps({"kind":"json","source_ref":"crm://db","target_ref":"customer:42","body":[]}))'
-resultseal check /tmp/r.json --contract /tmp/c.json   # exit 1: blocked (EMPTY_WITHOUT_NOT_FOUND_SENTINEL)
+# List built-in starter templates (github-issue, github-pr, postgres-query, http-json, not-found)
+resultseal init --list-templates
+
+# Write .resultseal/contracts/mcp__github__get_issue.json (or --stdout to preview)
+resultseal init --template github-issue --stdout
+
+# Infer a fail-closed contract from a real tool response on stdin and check a response against it
+echo '{"customer_id":"42","name":"Ada"}' | resultseal init - --tool mcp__crm__get_customer --out /tmp/c.json
+echo '{"kind":"json","source_ref":"mcp://crm","target_ref":"crm:get_customer","body":[]}' | resultseal check - --contract /tmp/c.json
 ```
 
 From a repository checkout, `resultseal` also evaluates the shipped examples and fixture suite directly:
@@ -180,10 +240,11 @@ cat examples/mcp_result.json | resultseal check - --contract examples/customer_c
 resultseal check examples/http_empty.json --contract examples/customer_contract.json --format md
 
 # Replay every shipped fixture against its recorded expectation
-resultseal replay fixtures/*.yaml
-
-# On Windows, a directory argument avoids shell glob expansion
 resultseal replay fixtures/
+
+# Emit JUnit XML or SARIF 2.1.0 reports for CI and GitHub Code Scanning
+resultseal replay fixtures/ --format junit > resultseal-junit.xml
+resultseal replay fixtures/ --format sarif > resultseal.sarif
 
 # Validate a contract or fixture without evaluating anything
 resultseal validate examples/customer_contract.json
@@ -198,16 +259,16 @@ MATCH: unsafe-input -> rejected (UNSAFE_INPUT)
 20 fixtures: 20 matched, 0 mismatched
 ```
 
-| Exit code | `check` | `replay` | `validate` |
-|---|---|---|---|
-| 0 | sealed | every expectation matched | valid |
-| 1 | blocked | at least one mismatch | — |
-| 2 | invalid input or contract | invalid fixture | invalid |
-| 3 | unsafe input (limits, YAML tags or anchors) | unsafe fixture document | unsafe |
+| Exit code | `check` | `replay` | `validate` | `init` |
+|---|---|---|---|---|
+| 0 | sealed | every expectation matched | valid | created or printed |
+| 1 | blocked | at least one mismatch | — | — |
+| 2 | invalid input or contract | invalid fixture | invalid | invalid arguments, sample, or existing file without `--force` |
+| 3 | unsafe input (limits, YAML tags or anchors) | unsafe fixture document | unsafe | unsafe input or path escape |
 
-`check` and `replay` accept `--format json|md`, `--now <ISO-8601>` to pin the
-reference clock, and `--redact FIELD` (repeatable) to mask record fields
-before they are fingerprinted.
+`check` accepts `--format json|md`; `replay` accepts `--format json|md|junit|sarif`.
+Both accept `--now <ISO-8601>` to pin the reference clock and repeatable
+`--redact FIELD` to mask record fields before fingerprinting.
 
 ## Framework integrations
 

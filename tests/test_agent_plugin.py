@@ -163,7 +163,7 @@ def test_missing_package_is_fetched_with_uv(project: Path, tmp_path: Path) -> No
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout)["reason"] == "from uv"
     args, delegated = calls.read_text(encoding="utf-8").splitlines()
-    assert args.startswith("run --quiet --no-project --with resultseal>=0.3,<1 python ")
+    assert args.startswith("run --quiet --no-project --with resultseal>=0.4,<1 python ")
     assert args.endswith(str(HOOK))
     assert delegated == "1"
 

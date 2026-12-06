@@ -14,9 +14,28 @@ or missing required fields. Tools without a contract are not checked.
 
 1. Find the exact tool name. MCP tools are named `mcp__<server>__<tool>`, for
    example `mcp__crm__get_customer`. The file name must match it exactly.
-2. Decide what a trustworthy result must contain. Pick the top-level fields
-   the answer depends on; do not list every field the tool returns.
-3. Write `.resultseal/contracts/<tool_name>.json`:
+2. Prefer `resultseal init` to scaffold a validated v1 contract directly into
+   `.resultseal/contracts/<tool_name>.json` instead of hand-writing boilerplate:
+
+```bash
+# List built-in starter templates (github-issue, github-pr, postgres-query, http-json, not-found)
+resultseal init --list-templates
+
+# Start from a built-in template
+resultseal init --template github-issue --tool mcp__github__get_issue
+
+# Or infer required_fields from one or more real non-empty tool responses (JSON, YAML, or stdin '-')
+resultseal init sample.json --tool mcp__crm__get_customer
+```
+
+   Sample inference is fail-closed (errored or empty samples exit `2`), refuses
+   to overwrite existing contracts without `--force`, and supports `--stdout`
+   to preview or `--out PATH` for another location. If `resultseal` is not on
+   `PATH`, run `uvx resultseal init ...` or install it with
+   `pipx install resultseal`.
+
+3. If you write or edit `.resultseal/contracts/<tool_name>.json` manually, pick
+   only the top-level fields the answer depends on:
 
 ```json
 {

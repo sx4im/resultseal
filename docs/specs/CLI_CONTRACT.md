@@ -19,6 +19,14 @@ In Markdown mode, replay prints a final summary line after the per-fixture
 results, such as `20 fixtures: 20 matched, 0 mismatched`. JSON mode remains
 one JSON record per fixture and has no summary line.
 
+`resultseal replay` also accepts `--format junit` (JUnit XML with one
+`<testcase>` per fixture and `<failure>` elements on mismatches) and
+`--format sarif` (SARIF 2.1.0 JSON with `level: "error"` results for
+mismatches and an empty `results` array when every fixture matches). Both CI
+formats omit wall-clock timestamps and are byte-identical across runs; see
+`docs/specs/REPORT_FORMAT.md` for their exact structure. `check` accepts only
+`--format json|md`.
+
 ## Output
 
 JSON output must have stable key ordering and no nondeterministic fields unless explicitly requested. Markdown output must show input, normalized state, claim, decision, reason codes, and evidence references. Errors must be actionable and must never be silently swallowed.

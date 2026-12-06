@@ -27,8 +27,10 @@ deterministic report and stable CLI exit code
 | `rules.py` | Pure promotion and reason-code logic | Call network services or models |
 | `contracts.py` | Load and validate declarative contracts | Evaluate arbitrary expressions |
 | `fixtures.py` | Safe bounded fixture loading | Follow imports, URLs, or code |
-| `report.py` | Stable JSON/Markdown output | Add nondeterministic timestamps by default |
+| `report.py` | Stable JSON, Markdown, JUnit XML, SARIF 2.1.0, and structured decision/error events | Add nondeterministic timestamps by default |
 | `api.py` | In-process entrypoint: `check`, `seal`, `load_contract` | Diverge from the CLI pipeline or raise on a blocked decision from `check` |
+| `wrappers.py` | Zero-dependency drop-in tool decorator (`seal_tool`) and MCP helpers (`mcp_adapter_input`, `check_mcp_result`, `seal_mcp_result`) | Import agent frameworks/MCP SDKs or bypass the `check`/`seal` pipeline |
+| `scaffold.py` | Pure-data contract templates, fail-closed sample inference, and path-safe writing for `resultseal init` | Infer contracts from errored/empty samples or write outside allowed paths |
 | `cli.py` | User-facing commands and exit codes | Hide failures or swallow exceptions |
 
 ## Data flow invariant

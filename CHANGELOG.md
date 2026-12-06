@@ -1,24 +1,55 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] — 2026-12-06
 
 ### Added
 
-- GitHub Pages playground (`docs/index.html`, `docs/playground.js`) gains URL
-  `?preset=` deep links, four additional real-backend presets (Slack HTTP 200
-  `ok: false`, GraphQL HTTP 200 errors, DynamoDB empty `Query`, Redis `nil`),
-  JSON-LD metadata, static crawlable documentation covering all 20 fixtures and
-  12 reason codes, `docs/.nojekyll`, `docs/sitemap.xml`, `docs/llms.txt`, and an
-  optimized `docs/logo-80.png` header asset.
+- Contract scaffolding via `resultseal init` (`src/resultseal/scaffold.py`):
+  five pure-data starter templates (`github-issue`, `github-pr`,
+  `postgres-query`, `http-json`, `not-found`), `--list-templates`, fail-closed
+  inference from one or more JSON/YAML/stdin (`-`) sample responses, path-safe
+  writing to `.resultseal/contracts/<tool>.json`, and `--out` / `--stdout` /
+  `--force` flags (D38).
+- Zero-dependency Python tool and MCP wrappers exported from the package root
+  (`src/resultseal/wrappers.py`): `@seal_tool` (sync and async, preserving
+  signature/doc/annotations for framework decorators), `seal_mcp_result`,
+  `check_mcp_result`, and `mcp_adapter_input` (D38).
+- CI-native `resultseal replay` output formats (`--format junit` for JUnit XML
+  and `--format sarif` for SARIF 2.1.0), deterministic and wall-clock-free
+  (D38).
+- Structured canonical JSON decision and error events (`resultseal.decision`,
+  `resultseal.error`) via `build_decision_event`, `build_error_event`,
+  `CheckResult.event()`, and `BlockedObservation.event()`, plus single-line
+  canonical JSON stderr event logging in the Claude Code / Codex `PostToolUse`
+  hook (`plugins/resultseal/scripts/resultseal_hook.py`) while preserving the
+  stdout block protocol (D38).
+- CLI ergonomics: `resultseal check - --contract PATH` for bounded JSON reads
+  from stdin (PR #53), directory expansion for `resultseal replay fixtures/`
+  (PR #52), per-run replay summary counts in Markdown output (PR #49), and
+  expanded CLI help descriptions (PR #50).
+- Optional string `$schema` editor validation hint in v1 contract documents
+  (D37, PR #51).
+- Slack HTTP 200 `ok: false` fixture (`fixtures/slack-ok-false-200.yaml`, PR
+  #48), bringing the shipped fixture suite to 20 cases.
+- GitHub Pages playground (`docs/index.html`, `docs/playground.js`) workbench
+  redesign, URL `?preset=` deep links, four additional real-backend presets
+  (Slack HTTP 200 `ok: false`, GraphQL HTTP 200 errors, DynamoDB empty `Query`,
+  Redis `nil`), JSON-LD metadata, static crawlable documentation covering all
+  20 fixtures and 12 reason codes, `docs/.nojekyll`, `docs/sitemap.xml`,
+  `docs/llms.txt`, and `docs/logo-80.png` / `docs/logo-112.png` navbar assets.
 - Discovery manifests `skills.sh.json` and `context7.json`, plus
   `.github/dependabot.yml` for GitHub Actions and `pip` dependency updates.
 
 ### Changed
 
-- Updated `pyproject.toml` summary, Trove classifiers, and `Security` URL, plus
-  `README.md` comparison table, standalone CLI quickstart, and 20-fixture count.
-- Expanded Claude Code and Codex plugin/marketplace metadata and symptom-driven
-  trigger description in `plugins/resultseal/skills/resultseal-contracts/SKILL.md`.
+- Updated `README.md` with a top-of-page before/after failure trace, 30-second
+  quickstart, `resultseal init`, `@seal_tool` / `seal_mcp_result`, and
+  `replay --format junit|sarif` documentation alongside the comparison table
+  and 20-fixture count.
+- Updated Claude Code and Codex plugin manifests to `0.4.0`, hook `uv`
+  requirement to `resultseal>=0.4,<1`, and `SKILL.md` to highlight
+  `resultseal init` templates and sample inference.
+- Updated `pyproject.toml` summary, Trove classifiers, and `Security` URL.
 
 ## [0.3.0] — 2026-11-23
 
