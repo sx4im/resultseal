@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from resultseal.canonical import decision_fingerprint
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = REPO_ROOT / "plugins" / "resultseal"
 HOOK = PLUGIN / "scripts" / "resultseal_hook.py"
@@ -37,7 +39,9 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def run_hook(project: Path, tool_response: object, tool_name: str = TOOL) -> dict[str, object]:
+def run_hook_raw(
+    project: Path, tool_response: object, tool_name: str = TOOL
+) -> subprocess.CompletedProcess[str]:
     event = {
         "hook_event_name": "PostToolUse",
         "cwd": str(project),
@@ -46,14 +50,21 @@ def run_hook(project: Path, tool_response: object, tool_name: str = TOOL) -> dic
         "tool_response": tool_response,
         "tool_use_id": "toolu_01",
     }
-    completed = subprocess.run(
+    env = {"PATH": "", "CLAUDE_PROJECT_DIR": str(project)}
+    if (REPO_ROOT / "src").is_dir():
+        env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    return subprocess.run(
         [sys.executable, str(HOOK)],
         input=json.dumps(event),
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": "", "CLAUDE_PROJECT_DIR": str(project)},
+        env=env,
     )
+
+
+def run_hook(project: Path, tool_response: object, tool_name: str = TOOL) -> dict[str, object]:
+    completed = run_hook_raw(project, tool_response, tool_name)
     assert completed.returncode == 0, completed.stderr
     return json.loads(completed.stdout) if completed.stdout.strip() else {}
 
@@ -240,3 +251,99 @@ def test_skill_front_matter_names_its_directory() -> None:
     assert front is not None
     assert "name: resultseal-contracts" in front.group(1)
     assert "description: " in front.group(1)
+
+
+def _parse_single_stderr_event(stderr: str) -> dict[str, object]:
+    lines = stderr.splitlines()
+    assert len(lines) == 1, f"expected one stderr JSON line, got: {stderr!r}"
+    event = json.loads(lines[0])
+    assert isinstance(event, dict)
+    assert lines[0] == json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return event
+
+
+def test_blocked_observation_emits_structured_stderr_event(project: Path) -> None:
+    completed = run_hook_raw(project, text_blocks([]))
+    assert completed.returncode == 0
+    assert json.loads(completed.stdout)["decision"] == "block"
+    event = _parse_single_stderr_event(completed.stderr)
+    assert event["event_type"] == "resultseal.decision"
+    assert event["tool_name"] == TOOL
+    assert event["contract"] == f"{TOOL}.json"
+    assert event["decision"] == "blocked"
+    assert event["truth_state"] == "empty"
+    assert event["error_code"] == "EMPTY_WITHOUT_NOT_FOUND_SENTINEL"
+    assert event["reason_codes"] == ["EMPTY_WITHOUT_NOT_FOUND_SENTINEL"]
+    assert event["tool_call_id"] == "toolu_01"
+    fp = event["deterministic_fingerprint"]
+    assert isinstance(fp, str) and fp.startswith("sha256:")
+
+
+def test_sealed_observation_emits_no_stderr_event(project: Path) -> None:
+    completed = run_hook_raw(project, text_blocks({"customer_id": "42", "name": "Ada"}))
+    assert completed.returncode == 0
+    assert completed.stdout == ""
+    assert completed.stderr == ""
+
+
+def test_invalid_contract_emits_structured_error_event(project: Path) -> None:
+    path = project / ".resultseal" / "contracts" / "mcp__crm__broken.json"
+    path.write_text('{"schema_version": "1"}', encoding="utf-8")
+    completed = run_hook_raw(project, text_blocks({"customer_id": "42"}), "mcp__crm__broken")
+    assert completed.returncode == 0
+    assert json.loads(completed.stdout)["decision"] == "block"
+    event = _parse_single_stderr_event(completed.stderr)
+    assert event["event_type"] == "resultseal.error"
+    assert event["decision"] == "blocked"
+    assert event["tool_name"] == "mcp__crm__broken"
+    assert event["contract"] == "mcp__crm__broken.json"
+    assert event["error_code"] == "CONTRACT_INVALID"
+    assert event["reason_codes"] == ["CONTRACT_INVALID"]
+    fp = event["deterministic_fingerprint"]
+    assert isinstance(fp, str) and fp.startswith("sha256:")
+    assert decision_fingerprint(event) == fp  # type: ignore[arg-type]
+
+
+def test_missing_package_emits_fallback_stderr_error_event(
+    project: Path, tmp_path: Path
+) -> None:
+    completed = run_hook_without_resultseal(project, tmp_path)
+    assert completed.returncode == 0
+    assert json.loads(completed.stdout)["decision"] == "block"
+    event = _parse_single_stderr_event(completed.stderr)
+    assert event["event_type"] == "resultseal.error"
+    assert event["decision"] == "blocked"
+    assert event["tool_name"] == TOOL
+    assert event["contract"] == f"{TOOL}.json"
+    assert event["error_code"] == "HOOK_PACKAGE_UNAVAILABLE"
+    assert event["reason_codes"] == ["HOOK_PACKAGE_UNAVAILABLE"]
+    fp = event["deterministic_fingerprint"]
+    assert isinstance(fp, str) and fp.startswith("sha256:")
+    assert decision_fingerprint(event) == fp  # type: ignore[arg-type]
+
+
+def test_failed_uv_delegation_emits_fallback_stderr_error_event(
+    project: Path, tmp_path: Path
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text(
+        "#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    completed = run_hook_without_resultseal(project, bin_dir)
+    assert completed.returncode == 0
+    assert json.loads(completed.stdout)["decision"] == "block"
+    event = _parse_single_stderr_event(completed.stderr)
+    assert event["event_type"] == "resultseal.error"
+    assert event["decision"] == "blocked"
+    assert event["tool_name"] == TOOL
+    assert event["contract"] == f"{TOOL}.json"
+    assert event["error_code"] == "HOOK_DELEGATION_FAILED"
+    assert event["reason_codes"] == ["HOOK_DELEGATION_FAILED"]
+    assert "Failed to fetch resultseal" in str(event["message"])
+    fp = event["deterministic_fingerprint"]
+    assert isinstance(fp, str) and fp.startswith("sha256:")
+    assert decision_fingerprint(event) == fp  # type: ignore[arg-type]

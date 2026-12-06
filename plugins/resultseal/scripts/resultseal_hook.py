@@ -15,6 +15,7 @@ emptiness, ``isError``, required fields, freshness and effect evidence.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -140,6 +141,40 @@ def block(reason: str) -> None:
     print(json.dumps({"decision": "block", "reason": reason}))
 
 
+def _canonical_json(payload: dict[str, object]) -> str:
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+
+
+def _emit_stderr_json(payload: dict[str, object]) -> None:
+    """Write one compact single-line canonical JSON event to stderr."""
+    sys.stderr.write(_canonical_json(payload) + "\n")
+
+
+def _fallback_error_event(
+    *, tool_name: str, contract: str | None, error_code: str, message: str
+) -> dict[str, object]:
+    """Match ``report.build_error_event`` via stdlib when resultseal is unavailable."""
+    event: dict[str, object] = {
+        "event_type": "resultseal.error",
+        "decision": "blocked",
+        "tool_name": tool_name,
+        "contract": contract,
+        "error_code": error_code,
+        "reason_codes": [error_code],
+        "message": message[:240],
+        "resultseal_version": "unknown",
+    }
+    digest = hashlib.sha256(_canonical_json(event).encode("utf-8")).hexdigest()
+    event["deterministic_fingerprint"] = f"sha256:{digest}"
+    return event
+
+
 def _cli_interpreter() -> str | None:
     """The Python that runs a ``pipx`` / ``uv tool`` install of the ``resultseal`` CLI."""
     cli = shutil.which("resultseal")
@@ -171,23 +206,40 @@ def _runner() -> list[str] | None:
     return None
 
 
-def _delegate(command: list[str], stdin_text: str, tool_name: str) -> None:
-    completed = subprocess.run(
-        command,
-        input=stdin_text,
-        capture_output=True,
-        text=True,
-        env={**os.environ, "RESULTSEAL_HOOK_DELEGATED": "1"},
-        check=False,
-    )
-    if completed.returncode != 0:
-        detail = completed.stderr.strip().splitlines()[-1:] or ["no error output"]
-        block(
-            f"ResultSeal guards {tool_name} but could not run its check "
-            f"({detail[0][:200]}). Do not treat this tool result as verified."
+def _delegate(
+    command: list[str], stdin_text: str, tool_name: str, contract_name: str
+) -> None:
+    try:
+        completed = subprocess.run(
+            command,
+            input=stdin_text,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "RESULTSEAL_HOOK_DELEGATED": "1"},
+            check=False,
         )
-        return
-    sys.stdout.write(completed.stdout)
+    except OSError as exc:
+        detail = str(exc)
+    else:
+        if completed.returncode == 0:
+            sys.stdout.write(completed.stdout)
+            if completed.stderr:
+                sys.stderr.write(completed.stderr)
+            return
+        lines = completed.stderr.strip().splitlines()
+        detail = lines[-1] if lines else "no error output"
+    block(
+        f"ResultSeal guards {tool_name} but could not run its check "
+        f"({detail[:200]}). Do not treat this tool result as verified."
+    )
+    _emit_stderr_json(
+        _fallback_error_event(
+            tool_name=tool_name,
+            contract=contract_name,
+            error_code="HOOK_DELEGATION_FAILED",
+            message=detail,
+        )
+    )
 
 
 def main(stdin_text: str) -> int:
@@ -200,42 +252,66 @@ def main(stdin_text: str) -> int:
     contract_path = find_contract(event)
     if contract_path is None:
         return 0
+    tool_name = str(event["tool_name"])
 
     try:
         import resultseal
+        from resultseal.report import build_error_event, render_json
     except ImportError:
         command = None if os.environ.get("RESULTSEAL_HOOK_DELEGATED") else _runner()
         if command is not None:
-            _delegate(command, stdin_text, event["tool_name"])
+            _delegate(command, stdin_text, tool_name, contract_path.name)
             return 0
         block(
-            f"ResultSeal guards {event['tool_name']} ({contract_path}) but the "
+            f"ResultSeal guards {tool_name} ({contract_path}) but the "
             "resultseal package is not importable by this hook. Install uv "
             "(https://docs.astral.sh/uv/) or run `pipx install resultseal`. Do not "
             "treat this tool result as verified."
         )
+        _emit_stderr_json(
+            _fallback_error_event(
+                tool_name=tool_name,
+                contract=contract_path.name,
+                error_code="HOOK_PACKAGE_UNAVAILABLE",
+                message="resultseal package is not importable by this hook",
+            )
+        )
         return 0
 
     try:
-        contract = load_hook_contract(contract_path, event["tool_name"])
+        contract = load_hook_contract(contract_path, tool_name)
         result = resultseal.check(
             adapter_input(event, contract.source_ref, contract.target_ref), contract
         )
     except (resultseal.ResultSealError, OSError) as exc:
         block(
-            f"ResultSeal could not evaluate {event['tool_name']} against "
+            f"ResultSeal could not evaluate {tool_name} against "
             f"{contract_path}: {exc}. Do not treat this tool result as verified."
         )
+        error_code = (
+            exc.code if isinstance(exc, resultseal.ResultSealError) else "HOOK_IO_ERROR"
+        )
+        err_event = build_error_event(
+            tool_name=tool_name,
+            error_code=error_code,
+            message=str(exc),
+            contract=contract_path.name,
+            resultseal_version=resultseal.__version__,
+        )
+        sys.stderr.write(render_json(err_event) + "\n")
         return 0
 
     if not result.sealed:
         codes = ", ".join(result.reason_codes)
         block(
-            f"ResultSeal blocked this {event['tool_name']} result as "
+            f"ResultSeal blocked this {tool_name} result as "
             f"{result.truth_state.value} ({codes}) under {contract_path.name}. "
             "It does not support a factual claim: do not report it as found, "
             "absent or done. Retry, query differently, or tell the user the "
             "result could not be verified."
+        )
+        sys.stderr.write(
+            render_json(result.event(contract_name=contract_path.name)) + "\n"
         )
     return 0
 

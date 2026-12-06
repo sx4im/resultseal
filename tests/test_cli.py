@@ -6,6 +6,7 @@ import io
 import json
 import runpy
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -360,6 +361,133 @@ def test_replay_redacted_json_fingerprint_matches_record(capsys) -> None:  # typ
     shown = record.pop("deterministic_fingerprint")
     assert record["source_ref"] == "[REDACTED]"
     assert decision_fingerprint(record) == shown
+
+
+def test_check_still_rejects_junit_and_sarif_formats(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    response, contract = sealed_case(tmp_path)
+    for fmt in ("junit", "sarif"):
+        with pytest.raises(SystemExit) as exc_info:
+            main(["check", str(response), "--contract", str(contract), CLOCK, "--format", fmt])
+        assert exc_info.value.code == 2
+
+
+def test_replay_junit_all_pass_and_deterministic(capsys) -> None:  # type: ignore[no-untyped-def]
+    fixtures = sorted(FIXTURES.glob("*.yaml"))
+    args = ["replay", str(FIXTURES), CLOCK, "--format", "junit"]
+    assert main(args) == 0
+    first = capsys.readouterr().out
+    assert main(args) == 0
+    second = capsys.readouterr().out
+    assert first == second
+
+    root = ET.fromstring(first)
+    assert root.tag == "testsuites"
+    assert root.attrib["tests"] == str(len(fixtures))
+    assert root.attrib["failures"] == "0"
+    assert root.attrib["errors"] == "0"
+    suite = root.find("testsuite")
+    assert suite is not None
+    assert len(suite.findall("testcase")) == len(fixtures)
+    assert suite.findall(".//failure") == []
+
+
+def test_replay_junit_mismatch_and_rejection_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    tampered = write(
+        tmp_path,
+        "tampered.yaml",
+        (FIXTURES / "empty-result.yaml")
+        .read_text(encoding="utf-8")
+        .replace("decision: blocked", "decision: sealed"),
+    )
+    wrong_rej = write(
+        tmp_path,
+        "wrong-rej.yaml",
+        (FIXTURES / "unsafe-input.yaml")
+        .read_text(encoding="utf-8")
+        .replace("- UNSAFE_INPUT", "- PARSE_FAILED"),
+    )
+    args = [
+        "replay",
+        str(FIXTURES / "complete-fresh-result.yaml"),
+        str(tampered),
+        str(wrong_rej),
+        CLOCK,
+        "--format",
+        "junit",
+    ]
+    assert main(args) == 1
+    out = capsys.readouterr().out
+    root = ET.fromstring(out)
+    assert root.attrib == {"name": "resultseal", "tests": "3", "failures": "2", "errors": "0"}
+    cases = root.findall("./testsuite/testcase")
+    assert len(cases) == 3
+    assert cases[0].find("failure") is None
+    f1 = cases[1].find("failure")
+    assert f1 is not None
+    assert f1.attrib["type"] == "MISMATCH"
+    assert "EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in (f1.text or "")
+    assert "fingerprint: sha256:" in (f1.text or "")
+    f2 = cases[2].find("failure")
+    assert f2 is not None
+    assert "UNSAFE_INPUT" in (f2.text or "")
+    assert "fingerprint:" not in (f2.text or "")
+
+
+def test_replay_sarif_all_pass_and_deterministic(capsys) -> None:  # type: ignore[no-untyped-def]
+    args = ["replay", str(FIXTURES), CLOCK, "--format", "sarif"]
+    assert main(args) == 0
+    first = capsys.readouterr().out
+    assert main(args) == 0
+    second = capsys.readouterr().out
+    assert first == second
+
+    doc = json.loads(first)
+    assert doc["$schema"] == "https://json.schemastore.org/sarif-2.1.0.json"
+    assert doc["version"] == "2.1.0"
+    [run] = doc["runs"]
+    assert run["tool"]["driver"]["name"] == "ResultSeal"
+    assert run["tool"]["driver"]["version"] == __version__
+    assert run["tool"]["driver"]["rules"] == []
+    assert run["results"] == []
+
+
+def test_replay_sarif_mismatch_and_rejection_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    tampered = write(
+        tmp_path,
+        "tampered.yaml",
+        (FIXTURES / "empty-result.yaml")
+        .read_text(encoding="utf-8")
+        .replace("decision: blocked", "decision: sealed"),
+    )
+    wrong_rej = write(
+        tmp_path,
+        "wrong-rej.yaml",
+        (FIXTURES / "unsafe-input.yaml")
+        .read_text(encoding="utf-8")
+        .replace("- UNSAFE_INPUT", "- PARSE_FAILED"),
+    )
+    args = [
+        "replay",
+        str(FIXTURES / "complete-fresh-result.yaml"),
+        str(tampered),
+        str(wrong_rej),
+        CLOCK,
+        "--format",
+        "sarif",
+    ]
+    assert main(args) == 1
+    out = capsys.readouterr().out
+    [run] = json.loads(out)["runs"]
+    assert len(run["results"]) == 2
+    r0, r1 = run["results"]
+    assert r0["ruleId"] == "EMPTY_WITHOUT_NOT_FOUND_SENTINEL"
+    assert r0["level"] == "error"
+    assert r0["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == tampered.as_posix()
+    assert r0["properties"]["fixture"] == "empty-result"
+    assert str(r0["properties"]["deterministic_fingerprint"]).startswith("sha256:")
+    assert r1["ruleId"] == "UNSAFE_INPUT"
+    assert r1["properties"]["fixture"] == "unsafe-input"
+    assert r1["properties"]["deterministic_fingerprint"] is None
 
 
 # ------------------------------------------------------------------- init --

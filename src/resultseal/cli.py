@@ -38,10 +38,13 @@ from resultseal.limits import Limits
 from resultseal.models import Contract, Decision, JsonValue
 from resultseal.normalize import Normalization, infer_kind, normalize
 from resultseal.report import (
+    ReplayOutcome,
     build_record,
     redact_record,
     render_json,
+    render_junit,
     render_markdown,
+    render_sarif,
     with_fingerprint,
 )
 from resultseal.rules import Evaluation, ReferenceClock, evaluate, format_clock
@@ -200,15 +203,24 @@ def _build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument(
         "fixtures", nargs="+", type=str, help="Fixture files or directories to replay."
     )
-    _add_common_flags(replay_parser, default_format="md")
+    _add_common_flags(
+        replay_parser,
+        default_format="md",
+        format_choices=("json", "md", "junit", "sarif"),
+    )
     replay_parser.set_defaults(func=_run_replay)
 
     return parser
 
 
-def _add_common_flags(parser: argparse.ArgumentParser, *, default_format: str) -> None:
+def _add_common_flags(
+    parser: argparse.ArgumentParser,
+    *,
+    default_format: str,
+    format_choices: tuple[str, ...] = ("json", "md"),
+) -> None:
     parser.add_argument(
-        "--format", choices=("json", "md"), default=default_format,
+        "--format", choices=format_choices, default=default_format,
         help="Output format (default: %(default)s).",
     )
     parser.add_argument("--now", type=str, default=None, help="ISO-8601 reference clock.")
@@ -454,8 +466,8 @@ def _run_init(args: argparse.Namespace) -> int:
 
 def _replay_one(
     path_text: str, fmt: str, clock: ReferenceClock, redactions: list[str]
-) -> bool:
-    """Return True when the fixture's expectation matched."""
+) -> ReplayOutcome:
+    """Replay one fixture and return its structured outcome."""
     bundle = load_fixture_file(Path(path_text), _LIMITS)
     contract = bundle.contract
     if contract is None:
@@ -470,12 +482,12 @@ def _replay_one(
 
     expectation = bundle.expected
     matched = expectation_matches(expectation, evaluation)
+    stamped = _stamped_record(evaluation, normalization, contract, redactions)
+    fingerprint = str(stamped["deterministic_fingerprint"])
 
     if fmt == "json":
-        print(
-            render_json(_stamped_record(evaluation, normalization, contract, redactions))
-        )
-    else:
+        print(render_json(stamped))
+    elif fmt == "md":
         verdict = "MATCH" if matched else "MISMATCH"
         print(
             f"{_color_verdict(verdict)}: {bundle.name} -> "
@@ -492,12 +504,27 @@ def _replay_one(
                 f"/{evaluation.decision.value}"
                 f" codes={list(evaluation.reason_codes)}"
             )
-    return matched
+    expected_truth = expectation.truth_state.value if expectation.truth_state else "*"
+    expected_str = f"{expected_truth}/{expectation.decision_literal}"
+    if expectation.reason_codes:
+        expected_str = f"{expected_str} ({', '.join(expectation.reason_codes)})"
+    actual_str = f"{evaluation.truth_state.value}/{evaluation.decision.value}"
+    if evaluation.reason_codes:
+        actual_str = f"{actual_str} ({', '.join(evaluation.reason_codes)})"
+    return ReplayOutcome(
+        fixture=bundle.name,
+        path=path_text,
+        matched=matched,
+        expected=expected_str,
+        actual=actual_str,
+        reason_codes=evaluation.reason_codes,
+        fingerprint=fingerprint,
+    )
 
 
 def _replay_rejection(
     bundle: FixtureBundle, path_text: str, fmt: str, clock: ReferenceClock
-) -> bool:
+) -> ReplayOutcome:
     """A ``rejected`` fixture matches when input preparation refuses it.
 
     The refusal (e.g. a nested YAML payload carrying an unsafe tag) is the
@@ -518,13 +545,24 @@ def _replay_rejection(
                     {"decision": "rejected", "fixture": bundle.name, "reason_codes": [exc.code]}
                 )
             )
-        else:
+        elif fmt == "md":
             verdict = "MATCH" if matched else "MISMATCH"
             print(f"{_color_verdict(verdict)}: {bundle.name} -> rejected ({exc.code})")
             if not matched:
                 print(f"  expected codes={list(bundle.expected.reason_codes)}")
                 print(f"  actual:   {exc}")
-        return matched
+        expected_str = "rejected"
+        if bundle.expected.reason_codes:
+            expected_str = f"{expected_str} ({', '.join(bundle.expected.reason_codes)})"
+        return ReplayOutcome(
+            fixture=bundle.name,
+            path=path_text,
+            matched=matched,
+            expected=expected_str,
+            actual=f"rejected ({exc.code})",
+            reason_codes=(exc.code,),
+            fingerprint=None,
+        )
     raise SchemaInvalidError(
         "fixture expected rejection but its input prepared cleanly", detail=path_text
     )
@@ -547,12 +585,17 @@ def _run_replay(args: argparse.Namespace) -> int:
             fixture_paths.extend(str(child) for child in children)
         else:
             fixture_paths.append(fixture)
-    matched_count = 0
-    for fixture_path in fixture_paths:
-        if _replay_one(fixture_path, args.format, clock, args.redact):
-            matched_count += 1
-    total = len(fixture_paths)
-    if args.format != "json":
+    outcomes = [
+        _replay_one(fixture_path, args.format, clock, args.redact)
+        for fixture_path in fixture_paths
+    ]
+    matched_count = sum(1 for outcome in outcomes if outcome.matched)
+    total = len(outcomes)
+    if args.format == "junit":
+        print(render_junit(outcomes))
+    elif args.format == "sarif":
+        print(render_sarif(outcomes, resultseal_version=__version__))
+    elif args.format == "md":
         print(
             f"{total} fixtures: {matched_count} matched, "
             f"{total - matched_count} mismatched"

@@ -117,3 +117,44 @@ def test_api_meets_every_fixture_expectation(path: Path) -> None:
 def test_public_names_resolve() -> None:
     for name in resultseal.__all__:
         assert hasattr(resultseal, name), name
+
+
+def test_check_result_event_for_sealed_and_blocked() -> None:
+    sealed = resultseal.check(
+        {**_customer({"customer_id": "42", "name": "Ada"}), "tool_name": "get_customer"},
+        CONTRACT,
+        now=NOW,
+    )
+    sealed_event = sealed.event(contract_name="customer_contract.json")
+    assert sealed_event["event_type"] == "resultseal.decision"
+    assert sealed_event["tool_name"] == "get_customer"
+    assert sealed_event["contract"] == "customer_contract.json"
+    assert sealed_event["decision"] == "sealed"
+    assert sealed_event["error_code"] is None
+    assert sealed_event["deterministic_fingerprint"] == sealed.record()["deterministic_fingerprint"]
+
+    blocked = resultseal.check(
+        {**_customer({"customer_id": "42"}), "tool_name": "get_customer"},
+        CONTRACT,
+        now=NOW,
+    )
+    blocked_event = blocked.event(contract_name="customer_contract.json")
+    assert blocked_event["decision"] == "blocked"
+    assert blocked_event["error_code"] == "MISSING_REQUIRED_FIELD"
+    assert blocked_event["reason_codes"] == ["MISSING_REQUIRED_FIELD"]
+    assert "Ada" not in json.dumps(blocked_event)
+
+
+def test_blocked_observation_event_matches_result_event() -> None:
+    with pytest.raises(BlockedObservation) as info:
+        resultseal.seal(
+            {**_customer([]), "tool_name": "get_customer"},
+            CONTRACT,
+            now=NOW,
+        )
+    exc = info.value
+    event = exc.event(contract_name="customer_contract.json")
+    assert event == exc.result.event(contract_name="customer_contract.json")
+    assert event["event_type"] == "resultseal.decision"
+    assert event["decision"] == "blocked"
+    assert event["error_code"] == "EMPTY_WITHOUT_NOT_FOUND_SENTINEL"

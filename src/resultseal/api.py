@@ -25,7 +25,7 @@ from resultseal.errors import SchemaInvalidError
 from resultseal.limits import Limits, walk_bounds
 from resultseal.models import Contract, Decision, JsonValue, ObservationEnvelope, TruthState
 from resultseal.normalize import normalize
-from resultseal.report import build_record, with_fingerprint
+from resultseal.report import build_decision_event, build_record, with_fingerprint
 from resultseal.rules import Evaluation, ReferenceClock, evaluate
 
 
@@ -52,6 +52,14 @@ class CheckResult:
         )
         return with_fingerprint(record)
 
+    def event(self, *, contract_name: str | None = None) -> dict[str, JsonValue]:
+        """Structured JSON decision event for logs and telemetry."""
+        return build_decision_event(
+            self.record(),
+            tool_name=self.envelope.tool_name,
+            contract=contract_name,
+        )
+
 
 class BlockedObservation(Exception):
     """Raised by :func:`seal` when a tool result may not support its claim.
@@ -69,6 +77,10 @@ class BlockedObservation(Exception):
     @property
     def reason_codes(self) -> tuple[str, ...]:
         return self.result.reason_codes
+
+    def event(self, *, contract_name: str | None = None) -> dict[str, JsonValue]:
+        """Structured JSON decision event for this blocked observation."""
+        return self.result.event(contract_name=contract_name)
 
 
 def load_contract(
