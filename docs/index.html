@@ -140,6 +140,7 @@
             <line x1="12.5" y1="7.5" x2="7.5" y2="12.5" />
           </svg>
           <div id="verdictTitle" class="verdict-title"></div>
+          <span id="verdictStale" class="verdict-stale" hidden>Stale — click Evaluate</span>
         </div>
         <div id="verdictDesc" class="verdict-desc"></div>
         <div id="verdictDetails" class="verdict-details"></div>
@@ -625,20 +626,39 @@ codex plugin add resultseal@resultseal</code></pre>
       SEALED_WITH_REQUIRED_EVIDENCE: "Sealed: every contract condition holds, so this observation may support the claim.",
     };
 
+    const rawInputEl = document.getElementById("rawInput");
+    const contractInputEl = document.getElementById("contractInput");
+    const verdictBoxEl = document.getElementById("verdictBox");
+    const verdictStaleEl = document.getElementById("verdictStale");
+    let lastEvaluated = null;
+
+    function setVerdictStale(stale) {
+      verdictBoxEl.classList.toggle("stale", stale);
+      verdictBoxEl.dataset.stale = stale ? "true" : "false";
+      verdictStaleEl.hidden = !stale;
+    }
+
+    function syncStaleState() {
+      setVerdictStale(isVerdictStale(lastEvaluated, rawInputEl.value, contractInputEl.value));
+    }
+
     function showVerdict(kind, title, description, details) {
-      const box = document.getElementById("verdictBox");
-      box.className = "verdict-box " + kind;
+      verdictBoxEl.className = "verdict-box " + kind;
+      setVerdictStale(false);
       document.getElementById("verdictTitle").textContent = title;
       document.getElementById("verdictDesc").textContent = description;
       document.getElementById("verdictDetails").textContent = details;
     }
 
     function evaluateContract() {
+      const rawText = rawInputEl.value;
+      const contractText = contractInputEl.value;
+      lastEvaluated = { raw: rawText, contract: contractText };
       let raw;
       let contract;
       try {
-        raw = JSON.parse(document.getElementById("rawInput").value);
-        contract = JSON.parse(document.getElementById("contractInput").value);
+        raw = JSON.parse(rawText);
+        contract = JSON.parse(contractText);
       } catch (err) {
         showVerdict(
           "blocked",
@@ -676,8 +696,8 @@ codex plugin add resultseal@resultseal</code></pre>
       button.classList.add("active");
       button.setAttribute("aria-pressed", "true");
       const preset = PRESETS[key];
-      document.getElementById("rawInput").value = JSON.stringify(preset.raw, null, 2);
-      document.getElementById("contractInput").value = JSON.stringify(preset.contract, null, 2);
+      rawInputEl.value = JSON.stringify(preset.raw, null, 2);
+      contractInputEl.value = JSON.stringify(preset.contract, null, 2);
       evaluateContract();
       if (updateUrl && window.history && window.history.replaceState) {
         try {
@@ -689,6 +709,9 @@ codex plugin add resultseal@resultseal</code></pre>
         }
       }
     }
+
+    rawInputEl.addEventListener("input", syncStaleState);
+    contractInputEl.addEventListener("input", syncStaleState);
 
     const presetBar = document.getElementById("presets");
     const presetButtons = {};

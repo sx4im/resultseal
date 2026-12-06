@@ -195,3 +195,35 @@ def test_pages_static_seo_and_assets_are_in_sync() -> None:
 
     for fixture in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
         assert fixture.name in html, f"{fixture.name} missing from docs/index.html"
+
+
+def test_playground_stale_verdict_helper() -> None:
+    assert NODE is not None
+    script = """
+    const assert = require("assert");
+    const { isVerdictStale } = require(process.argv[1]);
+    const initial = { raw: '{"a":1}', contract: '{"b":2}' };
+    assert.strictEqual(isVerdictStale(null, '{"a":1}', '{"b":2}'), false);
+    assert.strictEqual(isVerdictStale(initial, '{"a":1}', '{"b":2}'), false);
+    assert.strictEqual(isVerdictStale(initial, '{"a":2}', '{"b":2}'), true);
+    assert.strictEqual(isVerdictStale(initial, '{"a":1}', '{"b":3}'), true);
+    assert.strictEqual(isVerdictStale(initial, '{"a":1}', '{"b":2}'), false);
+    const reevaluated = { raw: '{"a":2}', contract: '{"b":3}' };
+    assert.strictEqual(isVerdictStale(reevaluated, '{"a":2}', '{"b":3}'), false);
+    """
+    subprocess.run([NODE, "-e", script, str(PLAYGROUND)], check=True)
+
+
+def test_playground_stale_verdict_wiring() -> None:
+    docs = REPO_ROOT / "docs"
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    css = (docs / "styles.css").read_text(encoding="utf-8")
+    for token in (
+        'id="verdictStale"',
+        "Stale — click Evaluate",
+        "isVerdictStale",
+        'addEventListener("input"',
+    ):
+        assert token in html, f"{token!r} missing from docs/index.html"
+    for token in (".verdict-box.stale", ".verdict-stale"):
+        assert token in css, f"{token!r} missing from docs/styles.css"

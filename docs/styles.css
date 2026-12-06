@@ -527,6 +527,18 @@ textarea:focus-visible {
   background: var(--crimson-tint);
 }
 
+.verdict-box.stale {
+  border-style: dashed;
+  background: rgba(17, 22, 34, 0.72);
+}
+
+.verdict-box.stale .verdict-icon,
+.verdict-box.stale .verdict-title,
+.verdict-box.stale .verdict-desc,
+.verdict-box.stale .verdict-details {
+  opacity: 0.52;
+}
+
 @starting-style {
   .verdict-box.sealed,
   .verdict-box.blocked {
@@ -537,9 +549,29 @@ textarea:focus-visible {
 
 .verdict-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 6px;
+}
+
+.verdict-stale {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #FBBF24;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.verdict-stale[hidden] {
+  display: none;
 }
 
 .verdict-icon {

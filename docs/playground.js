@@ -582,6 +582,11 @@ const PRESETS = {
   },
 };
 
+function isVerdictStale(lastEvaluated, currentRaw, currentContract) {
+  if (!lastEvaluated) return false;
+  return currentRaw !== lastEvaluated.raw || currentContract !== lastEvaluated.contract;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { evaluateObservation, PRESETS };
+  module.exports = { evaluateObservation, PRESETS, isVerdictStale };
 }
