@@ -21,6 +21,7 @@ from resultseal._version import __version__
 from resultseal.api import BlockedObservation, CheckResult, check, load_contract, seal
 from resultseal.errors import ResultSealError
 from resultseal.models import ClaimType, Contract, Decision, TruthState
+from resultseal.wrappers import check_mcp_result, mcp_adapter_input, seal_mcp_result, seal_tool
 
 __all__ = [
     "BlockedObservation",
@@ -32,6 +33,10 @@ __all__ = [
     "TruthState",
     "__version__",
     "check",
+    "check_mcp_result",
     "load_contract",
+    "mcp_adapter_input",
     "seal",
+    "seal_mcp_result",
+    "seal_tool",
 ]
