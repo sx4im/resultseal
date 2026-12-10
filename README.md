@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/sx4im/resultseal/master/assets/logo.png" width="120" height="120" alt="ResultSeal logo" />
+  <img src="https://raw.githubusercontent.com/sx4im/resultseal/master/docs/logo.png" width="120" height="120" alt="ResultSeal logo" />
 </p>
 
 <h1 align="center">ResultSeal</h1>

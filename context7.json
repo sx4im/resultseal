@@ -5,8 +5,7 @@
   "excludeFolders": [
     "src",
     "tests",
-    "docs/superpowers",
-    "assets"
+    "docs/superpowers"
   ],
   "rules": [
     "Use resultseal.load_contract(), resultseal.check(), and resultseal.seal() from the top-level package.",
