@@ -9,6 +9,13 @@ Input fields may include status code, headers, body, request target, response ta
 ## MCP-style adapter
 
 Recognize `structuredContent`, text content, `outputSchema`, and `isError`.
+Text content may arrive as a flat `text` string or, as in a standard MCP
+`CallToolResult`, in a `content` array. When `text` is absent and `content` is
+a list, the `text` of every block whose `type` is `"text"` is joined with
+`"\n"` and used as the payload and hashed content, exactly like a flat `text`.
+Other block types (image, audio, resource) are ignored, and a `content` array
+with no text block is empty. A flat `text` key, when present, wins and
+`content` is ignored.
 Check top-level fields listed in `outputSchema.required`; missing fields block
 at the completeness step as `partial` / `MISSING_REQUIRED_FIELD`, even if the
 contract's own `required_fields` list is empty. This adapter does not implement

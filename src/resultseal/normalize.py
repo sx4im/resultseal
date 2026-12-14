@@ -151,11 +151,31 @@ def _normalize_yaml(
     return Normalization(envelope, payload)
 
 
+def _mcp_content_text(content: list[JsonValue]) -> str | None:
+    """Join the ``text`` of every ``type: "text"`` block with newlines.
+
+    Image, audio, and resource blocks are ignored. No text block at all
+    yields ``None``, the same as an absent ``text`` key.
+    """
+    parts: list[str] = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            block_text = block.get("text")
+            if isinstance(block_text, str):
+                parts.append(block_text)
+    return "\n".join(parts) if parts else None
+
+
 def _normalize_mcp(
     raw: Mapping[str, JsonValue], clock: ReferenceClock
 ) -> Normalization:
     structured = raw.get("structuredContent")
     text = raw.get("text")
+    content = raw.get("content")
+    if "text" not in raw and isinstance(content, list):
+        # A CallToolResult carries its text in a ``content`` array; a flat
+        # ``text`` key, when present, wins.
+        text = _mcp_content_text(content)
     is_error = raw.get("isError") is True
     if structured is not None:
         payload: object = structured

@@ -142,6 +142,15 @@ function inferKind(raw) {
   return "json";
 }
 
+// Joins the text of every `type: "text"` content block; mirrors
+// normalize._mcp_content_text.
+function mcpContentText(content) {
+  const parts = content
+    .filter((block) => isObject(block) && block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text);
+  return parts.length ? parts.join("\n") : null;
+}
+
 // Returns [payload, parseFailed]; mirrors normalize._parse_body.
 function parseBody(body) {
   if (body === undefined || body === null || body === "") return [null, false];
@@ -190,7 +199,8 @@ function normalize(raw, nowIso) {
     throw new InputError("SCHEMA_INVALID", "kind: yaml inputs need the CLI; the playground parses JSON only");
   } else if (kind === "mcp") {
     const structured = raw.structuredContent ?? null;
-    payload = structured !== null ? structured : typeof raw.text === "string" ? raw.text : null;
+    const text = !has(raw, "text") && Array.isArray(raw.content) ? mcpContentText(raw.content) : raw.text;
+    payload = structured !== null ? structured : typeof text === "string" ? text : null;
     if (raw.isError === true) extra.protocol_conflict = true;
     const required = raw.outputSchema?.required;
     if (Array.isArray(required)) {
