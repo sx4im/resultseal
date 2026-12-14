@@ -38,3 +38,4 @@ expectation) and replays with `resultseal replay fixtures/<name>.yaml`.
 | `graphql-error-200.yaml` | GraphQL HTTP 200 with `data: null` and `errors` | `partial` | Block (`MISSING_REQUIRED_FIELD`): partial-error envelopes never seal. |
 | `http-404-structured-error.yaml` | HTTP 404 with a JSON error body | `unknown` | Block (`TRANSPORT_FAILED`): an error body is transport evidence, not domain `not_found`. |
 | `slack-ok-false-200.yaml` | Slack Web API HTTP 200 with `ok: false` and `error` | `partial` | Block (`MISSING_REQUIRED_FIELD`): HTTP 200 error envelopes without the required payload never seal. |
+| `stripe-empty-list.yaml` | Stripe list endpoint HTTP 200 with `object: list` and `data: []` | `partial` | Block (`MISSING_REQUIRED_FIELD`): an empty list envelope is not proof the customer does not exist. |

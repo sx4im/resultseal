@@ -86,7 +86,7 @@
         <a href="#playground">Playground</a>
         <a href="#why-schema-is-not-enough">Why Schema Isn't Enough</a>
         <a href="#quickstart">Quickstart</a>
-        <a href="#fixtures">Fixtures (20)</a>
+        <a href="#fixtures">Fixtures (21)</a>
         <a href="#reason-codes">Reason Codes (12)</a>
       </div>
     </nav>
@@ -387,7 +387,7 @@ codex plugin add resultseal@resultseal</code></pre>
       </section>
 
       <section class="doc-section" id="fixtures">
-        <h2>Shipped backend failure fixtures (20)</h2>
+        <h2>Shipped backend failure fixtures (21)</h2>
         <p>
           Every fixture in
           <a href="https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md" target="_blank" rel="noopener">FIXTURE_CATALOG.md</a>
@@ -395,12 +395,12 @@ codex plugin add resultseal@resultseal</code></pre>
         </p>
         <div class="filter-bar">
           <div class="filter-group" role="group" aria-label="Filter fixtures by outcome">
-            <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All (20)</button>
-            <button type="button" class="filter-btn" data-filter="blocked" aria-pressed="false">Blocked (16)</button>
+            <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All (21)</button>
+            <button type="button" class="filter-btn" data-filter="blocked" aria-pressed="false">Blocked (17)</button>
             <button type="button" class="filter-btn" data-filter="sealed" aria-pressed="false">Sealed (3)</button>
             <button type="button" class="filter-btn" data-filter="rejected" aria-pressed="false">Rejected (1)</button>
           </div>
-          <span id="fixtureCount" class="filter-count" aria-live="polite">Showing 20 of 20 fixtures</span>
+          <span id="fixtureCount" class="filter-count" aria-live="polite">Showing 21 of 21 fixtures</span>
         </div>
         <div class="table-wrap">
           <table class="doc-table fixtures-table">
@@ -448,6 +448,12 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Backend / Scenario">Slack Web API HTTP 200 with <code>ok: false</code> and <code>error</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
                 <td data-label="Playground"><a href="?preset=slack_ok_false" class="preset-jump" data-preset="slack_ok_false">Try preset</a></td>
+              </tr>
+              <tr data-outcome="blocked">
+                <td data-label="Fixture"><code>stripe-empty-list.yaml</code></td>
+                <td data-label="Backend / Scenario">Stripe list HTTP 200 with <code>object: list</code> and <code>data: []</code></td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
+                <td data-label="Playground"><span class="cli-replay-label">CLI replay</span></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>http-404-structured-error.yaml</code></td>

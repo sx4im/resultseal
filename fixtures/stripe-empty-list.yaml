@@ -1,0 +1,32 @@
+fixture_version: 1
+name: stripe-empty-list
+claim_type: found
+contract:
+  schema_version: "1"
+  claim_type: found
+  required_fields:
+    - id
+    - email
+  freshness:
+    mode: not_required
+  min_source_version: null
+  source_ref: stripe://v1/customers
+  target_ref: customer:ada@example.com
+  not_found_sentinel: null
+  effect_evidence_required: false
+input:
+  kind: http_json
+  status_code: 200
+  source_ref: stripe://v1/customers
+  target_ref: customer:ada@example.com
+  tool_name: stripe_list_customers
+  body:
+    object: list
+    data: []
+    has_more: false
+    url: /v1/customers
+expected:
+  truth_state: partial
+  decision: blocked
+  reason_codes:
+    - MISSING_REQUIRED_FIELD
