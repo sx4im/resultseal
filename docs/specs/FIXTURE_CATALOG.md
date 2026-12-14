@@ -38,3 +38,4 @@ expectation) and replays with `resultseal replay fixtures/<name>.yaml`.
 | `graphql-error-200.yaml` | GraphQL HTTP 200 with `data: null` and `errors` | `partial` | Block (`MISSING_REQUIRED_FIELD`): partial-error envelopes never seal. |
 | `http-404-structured-error.yaml` | HTTP 404 with a JSON error body | `unknown` | Block (`TRANSPORT_FAILED`): an error body is transport evidence, not domain `not_found`. |
 | `slack-ok-false-200.yaml` | Slack Web API HTTP 200 with `ok: false` and `error` | `partial` | Block (`MISSING_REQUIRED_FIELD`): HTTP 200 error envelopes without the required payload never seal. |
+| `kubectl-no-resources.yaml` | `kubectl get pods -l app=api` exiting 0 with empty stdout and `No resources found` on stderr | `empty` | Block (`EMPTY_WITHOUT_NOT_FOUND_SENTINEL`): exit code 0 is process completion, and a stderr notice is not a not-found sentinel. |
