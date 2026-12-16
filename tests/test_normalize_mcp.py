@@ -6,12 +6,23 @@ from datetime import UTC, datetime
 
 import pytest
 
+import resultseal
 from resultseal.errors import SchemaInvalidError
 from resultseal.models import TransportState, TruthState
 from resultseal.normalize import normalize
 from resultseal.rules import ReferenceClock
 
 CLOCK = ReferenceClock(now=datetime(2026, 8, 21, 12, 0, 0, tzinfo=UTC))
+TEXT_CONTRACT = resultseal.load_contract(
+    {
+        "schema_version": "1",
+        "claim_type": "found",
+        "required_fields": [],
+        "freshness": {"mode": "not_required"},
+        "source_ref": "fixture://directory",
+        "target_ref": "customer:42",
+    }
+)
 
 
 def mcp(**overrides: object) -> dict[str, object]:
@@ -74,3 +85,60 @@ def test_missing_source_rejected() -> None:
     del raw["source_ref"]
     with pytest.raises(SchemaInvalidError):
         normalize(raw, CLOCK)
+
+
+def content_result(content: list[object], **overrides: object) -> dict[str, object]:
+    """A CallToolResult exactly as an MCP client returns it."""
+    raw = mcp(structuredContent=None, content=content, isError=False)
+    del raw["structuredContent"]
+    raw.update(overrides)
+    return raw
+
+
+def test_content_array_single_text_block_is_payload() -> None:
+    raw = content_result([{"type": "text", "text": '{"customer_id": "42"}'}])
+    result = normalize(raw, CLOCK)
+    assert result.payload == '{"customer_id": "42"}'
+    flat = normalize(mcp(structuredContent=None, text='{"customer_id": "42"}'), CLOCK)
+    assert result.envelope.content_hash == flat.envelope.content_hash
+
+
+def test_content_array_joins_text_blocks_and_skips_images() -> None:
+    raw = content_result(
+        [
+            {"type": "text", "text": "Ada"},
+            {"type": "image", "data": "aGk=", "mimeType": "image/png"},
+            {"type": "text", "text": "Lovelace"},
+        ]
+    )
+    assert normalize(raw, CLOCK).payload == "Ada\nLovelace"
+
+
+def test_content_array_with_text_seals_through_check() -> None:
+    raw = content_result([{"type": "text", "text": "Ada"}])
+    checked = resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    assert checked.sealed
+
+
+def test_empty_content_array_still_blocks_as_empty() -> None:
+    checked = resultseal.check(content_result([]), TEXT_CONTRACT, now=CLOCK.now)
+    assert not checked.sealed
+    assert checked.truth_state is TruthState.EMPTY
+    assert checked.reason_codes == ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",)
+
+
+def test_content_array_without_text_blocks_is_empty() -> None:
+    raw = content_result([{"type": "image", "data": "aGk=", "mimeType": "image/png"}])
+    assert normalize(raw, CLOCK).payload is None
+
+
+def test_is_error_with_content_still_blocks_as_protocol_conflict() -> None:
+    raw = content_result([{"type": "text", "text": "upstream failure"}], isError=True)
+    checked = resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    assert not checked.sealed
+    assert checked.reason_codes == ("PROTOCOL_CONFLICT",)
+
+
+def test_flat_text_takes_precedence_over_content() -> None:
+    raw = content_result([{"type": "text", "text": "from content"}], text="from text")
+    assert normalize(raw, CLOCK).payload == "from text"
