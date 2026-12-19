@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PLAYGROUND = REPO_ROOT / "docs" / "playground.js"
 NOW = datetime(2026, 8, 21, 12, 0, 0, tzinfo=UTC)
 NODE = shutil.which("node")
+Document = Mapping[str, object]
 
 requires_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
@@ -37,7 +39,7 @@ process.stdout.write(JSON.stringify({ results, presets: PRESETS }));
 """
 
 
-def _run_node(cases: list[tuple[object, object]]) -> dict[str, object]:
+def _run_node(cases: list[tuple[Document, Document]]) -> dict[str, object]:
     assert NODE is not None
     completed = subprocess.run(
         [NODE, "-e", _RUNNER, str(PLAYGROUND), NOW.isoformat()],
@@ -50,7 +52,7 @@ def _run_node(cases: list[tuple[object, object]]) -> dict[str, object]:
     return output
 
 
-def _python_verdict(raw: dict[str, object], contract: dict[str, object]) -> dict[str, object]:
+def _python_verdict(raw: Document, contract: Document) -> dict[str, object]:
     try:
         result = resultseal.check(raw, resultseal.load_contract(contract), now=NOW)
     except ResultSealError as exc:
@@ -66,8 +68,8 @@ def _js_verdict(result: dict[str, object]) -> dict[str, object]:
     return {"error": result["error"]} if "error" in result else result
 
 
-def _fixture_cases() -> list[tuple[str, dict[str, object], dict[str, object]]]:
-    cases = []
+def _fixture_cases() -> list[tuple[str, Document, Document]]:
+    cases: list[tuple[str, Document, Document]] = []
     for path in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
         doc = load_yaml(path.read_bytes(), Limits())
         assert isinstance(doc, dict)
@@ -80,7 +82,7 @@ def _fixture_cases() -> list[tuple[str, dict[str, object], dict[str, object]]]:
     return cases
 
 
-EDGE_CASES: list[tuple[str, dict[str, object], dict[str, object]]] = [
+EDGE_CASES: list[tuple[str, Document, Document]] = [
     (
         "missing-required-fields-key",
         {"kind": "json", "source_ref": "s", "target_ref": "t", "body": {"a": 1}},
@@ -173,7 +175,7 @@ def test_playground_validates_evidence_and_limits_like_python() -> None:
     identity = {"source_ref": "s", "target_ref": "t"}
     mcp = {**identity, "kind": "mcp", "structuredContent": {"id": 1}}
     raw = {**identity, "body": {"id": 1}}
-    cases = [
+    cases: list[tuple[Document, Document]] = [
         ({**mcp, "isError": "false"}, BOUNDARY_CONTRACT),
         ({**mcp, "isError": None}, BOUNDARY_CONTRACT),
         ({**mcp, "outputSchema": None}, BOUNDARY_CONTRACT),
@@ -264,10 +266,12 @@ def test_pages_static_seo_and_assets_are_in_sync() -> None:
     )
     assert ld_match is not None
     ld_data = json.loads(ld_match.group(1))
-    assert any(
-        isinstance(node, dict) and node.get("@type") == "SoftwareSourceCode"
+    [source] = [
+        node
         for node in ld_data.get("@graph", [])
-    )
+        if isinstance(node, dict) and node.get("@type") == "SoftwareSourceCode"
+    ]
+    assert source["version"] == resultseal.__version__
 
 
 def test_fixture_catalog_and_page_counts_match_the_replay_suite() -> None:
@@ -278,7 +282,9 @@ def test_fixture_catalog_and_page_counts_match_the_replay_suite() -> None:
     for path in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
         fixture = load_yaml(path.read_bytes(), Limits())
         assert isinstance(fixture, dict) and isinstance(fixture["expected"], dict)
-        expected[path.name] = fixture["expected"]["decision"]
+        decision = fixture["expected"]["decision"]
+        assert isinstance(decision, str)
+        expected[path.name] = decision
         assert catalog.count(f"`{path.name}`") == 1
 
     rows = re.findall(r'<tr data-outcome="(\w+)">\s*<td [^>]*><code>([^<]+)</code>', html)
