@@ -170,6 +170,7 @@ def test_playground_matches_engine_on_fixtures_and_edge_cases() -> None:
 def test_playground_presets_match_engine_and_their_labels() -> None:
     presets = _run_node([])["presets"]
     assert isinstance(presets, dict) and presets
+    assert "stripe_empty_list" in presets
     cases = [(p["raw"], p["contract"]) for p in presets.values()]
     results = _run_node(cases)["results"]
     assert isinstance(results, list)
@@ -190,6 +191,8 @@ def test_pages_static_seo_and_assets_are_in_sync() -> None:
     assert "logo-80.png" in html
     assert "logo-112.png" in html
     assert "URLSearchParams" in html
+    assert 'href="?preset=stripe_empty_list"' in html
+    assert 'data-preset="stripe_empty_list"' in html
 
     ld_match = re.search(
         r'<script type="application/ld\+json">\s*(.*?)\s*</script>',
