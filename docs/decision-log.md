@@ -522,3 +522,25 @@ points, or package version. Each script must run successfully and report
 the expected reason for blocking an empty observation. Core tests still
 run without any framework, model service or credentials. Windows CI covers
 the packaged CLI and hook tests alongside the Linux Python matrix.
+
+## D50 — 2026-12-19 — Show both edges of a freshness window
+
+The example from [#72](https://github.com/sx4im/resultseal/pull/72)
+fixes the reference clock and changes only the observation timestamp.
+It shows that the 60-second maximum age is inclusive. An older record
+and a timestamp in the future both fail the same freshness requirement.
+
+## D51 — 2026-12-19 — Compare release metadata to the package
+
+Both plugin manifests can agree on a stale version. Compare them to the
+imported package version. Parse the playground's existing JSON-LD and
+check the source-code entry against that same version. The checks run
+offline, even before the package has reached a registry.
+
+## D52 — 2026-12-19 — Limit error details sent to the agent
+
+The [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/tools/#handling-errors-in-function-tools)
+example uses the tool's error callback. It passes through the truth state
+and reason codes in a `BlockedObservation` and uses a fixed generic message
+for other exceptions. The example invokes the tool directly. The SDK is
+an optional example dependency and stays out of the core installation.
