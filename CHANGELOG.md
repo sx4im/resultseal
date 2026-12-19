@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.5.1] — 2026-12-19
+
+This patch adds two runnable examples and checks that the package, plugins
+and website advertise the same version. The core decision rules, CLI exit
+codes and runtime dependencies are unchanged from 0.5.0.
+
+- Run [the OpenAI Agents SDK example](https://github.com/sx4im/resultseal/blob/v0.5.1/examples/openai_agents_tool_guard.py)
+  without a model or API key. A blocked lookup returns its reason code.
+  Other exceptions return a generic message. The integration now runs
+  alongside the other seven frameworks in CI.
+  [#75](https://github.com/sx4im/resultseal/pull/75) adds a test for the
+  installation instructions and the message an agent receives.
+- Try [the freshness example](https://github.com/sx4im/resultseal/blob/v0.5.1/examples/freshness_window.py)
+  to see why a record aged exactly 60 seconds passes a 60-second limit.
+  Older records and future timestamps are blocked. Thanks to @Dimpi79
+  for [#72](https://github.com/sx4im/resultseal/pull/72).
+
+## [0.5.0] — 2026-12-19
+
+### Upgrading from 0.4.0
+
+Install the package and update the plugin together. Use
+`python -m pip install --upgrade resultseal` in the Python environment that
+runs your tools. The plugin blocks guarded calls on an incompatible package.
+For existing contracts, replay your examples before rollout. Ambiguous inputs
+that previously passed can now be blocked or rejected. Version 1 contracts,
+the CLI exit codes and the single runtime dependency remain in place.
+
+### Added
+
+- Replay cases for empty kubectl output and a Stripe list with no customers
+  ([#64](https://github.com/sx4im/resultseal/pull/64), [#65](https://github.com/sx4im/resultseal/pull/65)).
+- A [Stripe playground example](https://sx4im.github.io/resultseal/?preset=stripe_empty_list)
+  shows why an HTTP 200 list response can lack the requested customer fields
+  ([#71](https://github.com/sx4im/resultseal/pull/71)).
+- The playground offers a native example picker, reset controls,
+  and light and dark themes. Editing an input hides the previous verdict
+  until you run the check again.
+- The MCP adapter reads text blocks in standard content arrays
+  ([#66](https://github.com/sx4im/resultseal/pull/66)).
+- Self-contained quickstarts, a field-by-field contract reference and a
+  contributor walkthrough. Automated checks compare the catalog and
+  playground outcomes with the fixture files.
+
+### Fixed
+
+- Reject duplicate document keys, invalid MCP flags and schema requirements,
+  conflicting HTTP target labels and blank evidence references. Blank text
+  cannot support a claim. Existing blocking states remain blocked.
+- Preserve timestamp precision and reported identity, version and freshness
+  through Python wrappers. The hook uses the installed MCP helper.
+- Distinguish a preparation error from a blocked result in replay. Report
+  unexpected preparation success as a mismatch and continue the suite.
+- Honor redaction for Markdown identifiers and JSON rejection output. Keep
+  JUnit reports valid when names contain XML-incompatible characters.
+- Align browser validation with the Python checks for ambiguous inputs.
+  Generated contracts point to the schema in the public repository.
+- Exclude local tool caches from the source distribution.
+
 ## [0.4.0] — 2026-12-06
 
 ### Added

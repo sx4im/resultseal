@@ -1,8 +1,7 @@
 """The GitHub Pages playground (docs/playground.js) must agree with the engine.
 
-Every shipped fixture and every playground preset is evaluated by both the
-JavaScript port (under Node) and ``resultseal.check``; decision, truth state,
-and reason codes must be identical. Skipped when Node is not installed.
+Node tests compare JSON-compatible fixtures and every preset with Python.
+Static checks also run when Node is unavailable.
 """
 
 from __future__ import annotations
@@ -11,6 +10,8 @@ import json
 import re
 import shutil
 import subprocess
+from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,8 +26,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PLAYGROUND = REPO_ROOT / "docs" / "playground.js"
 NOW = datetime(2026, 8, 21, 12, 0, 0, tzinfo=UTC)
 NODE = shutil.which("node")
+Document = Mapping[str, object]
 
-pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
+requires_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 _RUNNER = """
 const { evaluateObservation, PRESETS } = require(process.argv[1]);
@@ -37,7 +39,7 @@ process.stdout.write(JSON.stringify({ results, presets: PRESETS }));
 """
 
 
-def _run_node(cases: list[tuple[object, object]]) -> dict[str, object]:
+def _run_node(cases: list[tuple[Document, Document]]) -> dict[str, object]:
     assert NODE is not None
     completed = subprocess.run(
         [NODE, "-e", _RUNNER, str(PLAYGROUND), NOW.isoformat()],
@@ -50,7 +52,7 @@ def _run_node(cases: list[tuple[object, object]]) -> dict[str, object]:
     return output
 
 
-def _python_verdict(raw: dict[str, object], contract: dict[str, object]) -> dict[str, object]:
+def _python_verdict(raw: Document, contract: Document) -> dict[str, object]:
     try:
         result = resultseal.check(raw, resultseal.load_contract(contract), now=NOW)
     except ResultSealError as exc:
@@ -66,8 +68,8 @@ def _js_verdict(result: dict[str, object]) -> dict[str, object]:
     return {"error": result["error"]} if "error" in result else result
 
 
-def _fixture_cases() -> list[tuple[str, dict[str, object], dict[str, object]]]:
-    cases = []
+def _fixture_cases() -> list[tuple[str, Document, Document]]:
+    cases: list[tuple[str, Document, Document]] = []
     for path in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
         doc = load_yaml(path.read_bytes(), Limits())
         assert isinstance(doc, dict)
@@ -80,7 +82,7 @@ def _fixture_cases() -> list[tuple[str, dict[str, object], dict[str, object]]]:
     return cases
 
 
-EDGE_CASES: list[tuple[str, dict[str, object], dict[str, object]]] = [
+EDGE_CASES: list[tuple[str, Document, Document]] = [
     (
         "missing-required-fields-key",
         {"kind": "json", "source_ref": "s", "target_ref": "t", "body": {"a": 1}},
@@ -158,6 +160,7 @@ EDGE_CASES.extend([
 ])
 
 
+@requires_node
 def test_playground_matches_engine_on_fixtures_and_edge_cases() -> None:
     cases = _fixture_cases() + EDGE_CASES
     output = _run_node([(raw, contract) for _, raw, contract in cases])
@@ -167,9 +170,66 @@ def test_playground_matches_engine_on_fixtures_and_edge_cases() -> None:
         assert _js_verdict(js_result) == _python_verdict(raw, contract), name
 
 
+@requires_node
+def test_playground_validates_evidence_and_limits_like_python() -> None:
+    identity = {"source_ref": "s", "target_ref": "t"}
+    mcp = {**identity, "kind": "mcp", "structuredContent": {"id": 1}}
+    raw = {**identity, "body": {"id": 1}}
+    cases: list[tuple[Document, Document]] = [
+        ({**mcp, "isError": "false"}, BOUNDARY_CONTRACT),
+        ({**mcp, "isError": None}, BOUNDARY_CONTRACT),
+        ({**mcp, "outputSchema": None}, BOUNDARY_CONTRACT),
+        ({**mcp, "outputSchema": {"required": "name"}}, BOUNDARY_CONTRACT),
+        ({**mcp, "outputSchema": {"required": [1]}}, BOUNDARY_CONTRACT),
+        ({**mcp, "outputSchema": {"required": [""]}}, BOUNDARY_CONTRACT),
+        ({**identity, "kind": "mcp", "text": "\n\t"}, BOUNDARY_CONTRACT),
+        ({**raw, "status_code": 200, "response_target": "other"}, BOUNDARY_CONTRACT),
+        ({**raw, "evidence_refs": [" "]}, BOUNDARY_CONTRACT),
+        ({**raw, "evidence_refs": ["x"] * 65}, BOUNDARY_CONTRACT),
+        ({**raw, "observed_at": "a" * 65}, BOUNDARY_CONTRACT),
+        ({**raw, "observation_id": "x" * 257}, BOUNDARY_CONTRACT),
+        ({**raw, "metadata": {str(i): i for i in range(64)}}, BOUNDARY_CONTRACT),
+        ({**raw, "body": '{"id":1,"id":2}'}, BOUNDARY_CONTRACT),
+        (raw, {**BOUNDARY_CONTRACT, "effect_evidence_required": None}),
+        (raw, {**BOUNDARY_CONTRACT, "target_ref": "x" * 1025}),
+        (raw, {**BOUNDARY_CONTRACT, "not_found_sentinel": "x" * 257}),
+        (raw, {**BOUNDARY_CONTRACT, "required_fields": ["😀" * 256]}),
+    ]
+    results = _run_node(cases)["results"]
+    assert isinstance(results, list)
+    for (observation, contract), result in zip(cases, results, strict=True):
+        assert _js_verdict(result) == _python_verdict(observation, contract), observation
+
+
+@requires_node
+def test_playground_editor_handles_ambiguous_json_and_timestamp_boundaries() -> None:
+    assert NODE is not None
+    script = r"""
+    const assert = require("node:assert/strict");
+    const { parseDocument, evaluateObservation, PRESETS } = require(process.argv[1]);
+    assert.throws(() => parseDocument('{"ok":true,"\\u006fk":false}'), /Duplicate key/);
+    assert.deepEqual(parseDocument('[{"a":"{}:"},{"a":2}]'), [{a:"{}:"}, {a:2}]);
+    assert.throws(() => parseDocument(JSON.stringify("é".repeat(65536))), /128 KiB/);
+    const { raw, contract } = PRESETS.valid_mcp;
+    const freshness = { mode: "max_age_seconds", max_age_seconds: 0 };
+    const now = new Date("2026-03-02T00:00:00.100Z");
+    const check = (input) => evaluateObservation(input, {...contract, freshness}, now);
+    assert.equal(check(raw).decision, "sealed");
+    for (const observed_at of ["2026-03-02T00:00:00.100001Z", "2026-03-02T00:00:00.099999Z"]) {
+      assert.deepEqual(check({...raw, observed_at}).reason_codes, ["STALE_OBSERVATION"]);
+    }
+    for (const observed_at of ["2026-02-30T00:00:00.100Z", "2026-03-01T24:00:00Z"]) {
+      assert.deepEqual(check({...raw, observed_at}).reason_codes, ["SCHEMA_INVALID"]);
+    }
+    """
+    subprocess.run([NODE, "-e", script, str(PLAYGROUND)], check=True)
+
+
+@requires_node
 def test_playground_presets_match_engine_and_their_labels() -> None:
     presets = _run_node([])["presets"]
     assert isinstance(presets, dict) and presets
+    assert "stripe_empty_list" in presets
     cases = [(p["raw"], p["contract"]) for p in presets.values()]
     results = _run_node(cases)["results"]
     assert isinstance(results, list)
@@ -181,15 +241,23 @@ def test_playground_presets_match_engine_and_their_labels() -> None:
 
 def test_pages_static_seo_and_assets_are_in_sync() -> None:
     docs = REPO_ROOT / "docs"
-    for name in (".nojekyll", "sitemap.xml", "llms.txt", "logo-80.png", "logo-112.png"):
+    for name in (
+        ".nojekyll",
+        "sitemap.xml",
+        "llms.txt",
+        "logo.png",
+        "favicon.png",
+        "social-preview.png",
+    ):
         assert (docs / name).is_file(), name
-    assert (docs / "logo-80.png").stat().st_size < 20_000
-    assert (docs / "logo-112.png").stat().st_size < 20_000
 
     html = (docs / "index.html").read_text(encoding="utf-8")
-    assert "logo-80.png" in html
-    assert "logo-112.png" in html
+    assert 'src="logo.png"' in html
+    assert 'href="favicon.png"' in html
+    assert "social-preview.png" in html
     assert "URLSearchParams" in html
+    assert 'href="?preset=stripe_empty_list"' in html
+    assert 'data-preset="stripe_empty_list"' in html
 
     ld_match = re.search(
         r'<script type="application/ld\+json">\s*(.*?)\s*</script>',
@@ -198,15 +266,38 @@ def test_pages_static_seo_and_assets_are_in_sync() -> None:
     )
     assert ld_match is not None
     ld_data = json.loads(ld_match.group(1))
-    assert any(
-        isinstance(node, dict) and node.get("@type") == "SoftwareSourceCode"
+    [source] = [
+        node
         for node in ld_data.get("@graph", [])
-    )
+        if isinstance(node, dict) and node.get("@type") == "SoftwareSourceCode"
+    ]
+    assert source["version"] == resultseal.__version__
 
-    for fixture in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
-        assert fixture.name in html, f"{fixture.name} missing from docs/index.html"
+
+def test_fixture_catalog_and_page_counts_match_the_replay_suite() -> None:
+    docs = REPO_ROOT / "docs"
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    catalog = (docs / "specs" / "FIXTURE_CATALOG.md").read_text(encoding="utf-8")
+    expected = {}
+    for path in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
+        fixture = load_yaml(path.read_bytes(), Limits())
+        assert isinstance(fixture, dict) and isinstance(fixture["expected"], dict)
+        decision = fixture["expected"]["decision"]
+        assert isinstance(decision, str)
+        expected[path.name] = decision
+        assert catalog.count(f"`{path.name}`") == 1
+
+    rows = re.findall(r'<tr data-outcome="(\w+)">\s*<td [^>]*><code>([^<]+)</code>', html)
+    assert sorted(rows) == sorted((outcome, name) for name, outcome in expected.items())
+    for outcome, count in Counter(expected.values()).items():
+        assert f"{outcome.title()} ({count})" in html
+    total = len(expected)
+    assert f"All ({total})" in html
+    assert f"Showing {total} of {total} fixtures" in html
+    assert f"Fixtures ({total})" in html
 
 
+@requires_node
 def test_playground_stale_verdict_helper() -> None:
     assert NODE is not None
     script = """
@@ -230,7 +321,7 @@ def test_playground_stale_verdict_wiring() -> None:
     css = (docs / "styles.css").read_text(encoding="utf-8")
     for token in (
         'id="verdictStale"',
-        "Stale — click Evaluate",
+        "Inputs changed. Evaluate the contract again.",
         "isVerdictStale",
         'addEventListener("input"',
     ):

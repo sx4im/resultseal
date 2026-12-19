@@ -1,79 +1,106 @@
 # Contributing to ResultSeal
 
-ResultSeal is a deterministic, fail-closed boundary that stops AI agents from
-promoting unverified tool results into factual claims. Contributions that
-make that boundary sharper or easier to adopt are welcome.
+A small, reproducible example is a useful first contribution. Has a tool
+ever reported success without returning what you needed? Show what it
+returned, what someone might conclude, and what evidence was missing.
 
-## Finding something to work on
+## Pick a task
 
-- [Good first issues](https://github.com/sx4im/resultseal/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22):
-  well-scoped tasks with reference files and expected outcomes.
-- [Help wanted](https://github.com/sx4im/resultseal/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22):
-  adapters, integrations, and fixtures.
+Browse [good first issues](https://github.com/sx4im/resultseal/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+or [help wanted](https://github.com/sx4im/resultseal/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+Check recent comments and linked pull requests. Leave a comment when you start
+so someone else can pick a different task. For questions about a contract
+or ideas for a new adapter, use [Discussions](https://github.com/sx4im/resultseal/discussions).
+Report sensitive issues through [SECURITY.md](SECURITY.md).
 
-Comment on an issue to claim it before starting, so two people do not build
-the same thing.
+## Make your first change
 
-## Development setup
+You need Python 3.11 or later. Install Node.js 22 to run the same browser
+engine tests as CI. The Python package works without Node.
+
+1. [Fork ResultSeal](https://github.com/sx4im/resultseal/fork) and clone your
+   fork. Replace `YOUR_USERNAME` with your GitHub username.
+2. Create a branch from `master` and set up a virtual environment.
 
 ```bash
-git clone https://github.com/sx4im/resultseal.git
+git clone https://github.com/YOUR_USERNAME/resultseal.git
 cd resultseal
+git switch -c my-first-change
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
-make all   # pytest, ruff, mypy --strict, build
+python -m pip install -e ".[dev]"
 ```
 
-`tests/test_playground.py` checks the GitHub Pages playground against the
-engine and needs Node.js on `PATH`; without Node it is skipped locally, but
-CI always runs it.
+On Windows, use `py -m venv .venv` and activate with
+`.venv\Scripts\Activate.ps1` in PowerShell.
 
-## Where contributions help most
-
-1. **Fixtures from real backends.** Capture what a real API, database, MCP
-   server, or CLI returns when nothing matched or something half-failed, and
-   add it to `fixtures/` with its contract and expected outcome. The fixture
-   matrix test and `resultseal replay` pick it up automatically; add a row to
-   [FIXTURE_CATALOG.md](docs/specs/FIXTURE_CATALOG.md).
-2. **Framework examples.** Seven frameworks are covered. Others (OpenAI
-   Agents SDK, Semantic Kernel, Haystack, DSPy, ...) should follow the
-   existing files: delegate to `resultseal.seal`, keep framework imports
-   inside a factory function so the module imports without them, add
-   `runpy`-based tests to `tests/test_examples.py`, and run the example
-   against the real framework before opening the PR.
-3. **Adapters.** An adapter establishes structural facts only, never
-   semantic success. Read [ADAPTERS.md](docs/specs/ADAPTERS.md) first.
-4. **Contract recipes.** Production contract patterns for common APIs
-   (GitHub, Stripe, AWS, Slack).
-5. **The agent plugin.** The Claude Code and Codex plugin in
-   `plugins/resultseal` needs its hook script tested against more MCP
-   servers, a sharper `resultseal-contracts` skill, and support for more
-   hosts. Read the [plugin README](plugins/resultseal/README.md) and extend
-   `tests/test_agent_plugin.py` with every change.
-
-## Principles
-
-- **Fail closed.** When evidence is missing, ambiguous, or malformed, the
-  answer is blocked or rejected, never sealed.
-- **Pure rules.** `rules.py`, `models.py`, and `canonical.py` do no I/O, read
-  no environment or wall clock, and execute nothing from their inputs.
-  `tests/test_purity.py` enforces this.
-- **Determinism.** Replaying a fixture with a pinned reference clock must
-  produce byte-identical JSON and the same SHA-256 fingerprint.
-- **Evidence.** Every behavior change or bug fix ships with a regression
-  test or fixture that fails without it.
-- **Decision log.** If a change touches a documented invariant (a promotion
-  rule, reason code, schema field, or adapter contract), add a dated
-  `## D<number> — <date> — <title>` entry to
-  [docs/decision-log.md](docs/decision-log.md).
-- **Docs are tested.** Python blocks in the README are executed by
-  `tests/test_readme.py`; keep them runnable.
-
-Before opening a pull request, run the same gates as CI:
+3. Replay an existing case before editing.
 
 ```bash
-ruff check .
-mypy src
-pytest
+python -m resultseal replay fixtures/stripe-empty-list.yaml
 ```
+
+A `MATCH` means the result agrees with the expectation. Stripe returned an
+empty `data` array inside a nonempty object. The contract requires a customer
+ID and email, so the observation is `partial` and the claim is `blocked`.
+You can reproduce it without an account or credentials.
+
+## Add a fixture
+
+1. Copy [the Stripe fixture](fixtures/stripe-empty-list.yaml) or choose a
+   closer example in the [catalog](docs/specs/FIXTURE_CATALOG.md). Give the
+   file and fixture a distinct name. Use fictional data and remove all tokens,
+   headers, personal information and internal URLs.
+2. Write the smallest input and contract that reproduce the case. Choose the
+   expected decision, truth state and reason codes from the
+   [promotion rules](docs/specs/PROMOTION_RULES.md). Specify a stable source
+   version when a test needs to demonstrate stale data without a clock.
+3. Add a catalog row and a row with the matching `data-outcome` to
+   [docs/index.html](docs/index.html). Update the page totals and filter
+   counts. Use the “CLI replay” label unless a matching preset exists.
+4. Check the fixture and page together. The tests discover `fixtures/*.yaml`.
+
+```bash
+python -m resultseal replay fixtures/
+python -m pytest tests/test_fixture_matrix.py tests/test_playground.py -rs
+```
+
+To try a playground change locally, run
+`python -m http.server 8000 --bind 127.0.0.1 --directory docs` and open
+[the local page](http://127.0.0.1:8000/). Keep JSON behavior in
+`docs/playground.js` consistent with the Python engine.
+
+## Other ways to contribute
+
+- **Examples** — Fix an unclear instruction or add a contract recipe. Keep
+  Python snippets in the README runnable in order from an empty directory.
+- **Frameworks** — Follow [the examples](examples/). Use `resultseal.seal`,
+  import the optional framework inside a factory and test the guard in
+  `tests/test_examples.py`. Try the integration with the framework installed
+  and report the version and result. The [framework workflow](.github/workflows/examples.yml)
+  runs each example with its own dependencies on Python 3.12. Include a
+  new framework there if its example can run without a model or API key.
+- **Adapters** — Preserve source and target information. Read the
+  [adapter reference](docs/specs/ADAPTERS.md) before changing an input shape.
+- **Hooks** — Follow the [plugin guide](plugins/resultseal/README.md). Cover
+  both the response and the diagnostic event in `tests/test_agent_plugin.py`.
+
+## Before opening a pull request
+
+Keep the change focused. A bug fix should include a test or fixture that
+fails on the original behavior. Pure rules must give the same result for
+the same input and clock. Keep I/O, credentials, model calls and network
+access outside the rules. For a change to a public rule, reason code, schema
+or adapter, update its reference and add a dated entry to the
+[decision log](docs/decision-log.md).
+
+```bash
+python -m ruff check .
+python -m mypy src
+python -m pytest -rs
+```
+
+Push your branch to your fork and open a pull request against
+`sx4im/resultseal:master`. Link the issue, describe the before and after
+behavior, and include the commands you ran and any skips. CI also builds
+the package and tests a clean install.

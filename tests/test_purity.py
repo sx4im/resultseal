@@ -20,6 +20,7 @@ PURE_ALLOWED_IMPORTS = frozenset(
         "hashlib",
         "itertools",
         "json",
+        "math",
         "re",
         "types",
         "typing",

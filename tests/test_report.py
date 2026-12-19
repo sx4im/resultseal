@@ -223,6 +223,21 @@ def test_render_sarif_all_matched_emits_zero_results() -> None:
     assert run["results"] == []
 
 
+def test_junit_replaces_xml_invalid_characters_in_attributes_and_text() -> None:
+    outcome = ReplayOutcome(
+        fixture="name\x00\x01",
+        path="test.yaml",
+        matched=False,
+        expected="sealed\uffff",
+        actual="blocked",
+        reason_codes=("MISSING_REQUIRED_FIELD",),
+    )
+    root = ET.fromstring(render_junit([outcome]))
+    case = root.find("./testsuite/testcase")
+    assert case is not None and case.attrib["name"] == "name\ufffd\ufffd"
+    assert "sealed\ufffd" in (case.findtext("failure") or "")
+
+
 def test_render_sarif_mismatches_and_fallback_rule_id() -> None:
     outcomes = [
         ReplayOutcome(

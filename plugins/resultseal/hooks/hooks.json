@@ -1,5 +1,5 @@
 {
-  "description": "Seal MCP tool results against the project's .resultseal/contracts before the model reads them.",
+  "description": "Check MCP tool responses against matching contracts in .resultseal/contracts.",
   "hooks": {
     "PostToolUse": [
       {

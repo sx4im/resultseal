@@ -1,9 +1,4 @@
-"""Shipped raw-response examples must work through their adapters.
-
-The JSON-schema side of example validation lives in test_schemas.py; this
-module pins the runtime side: every raw-response example under examples/
-must normalize cleanly and hash the content its adapter actually reads.
-"""
+"""Exercise the shipped contracts, adapter inputs and framework-free guards."""
 
 from __future__ import annotations
 
@@ -14,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from resultseal import load_contract
 from resultseal.canonical import content_hash
 from resultseal.normalize import normalize
 from resultseal.rules import ReferenceClock
@@ -36,39 +32,81 @@ def test_http_empty_example_hashes_its_body() -> None:
     assert normalization.envelope.content_hash == content_hash("")
 
 
+def test_freshness_window_example_boundaries() -> None:
+    """The runnable example seals at 60 seconds and blocks older/future observations."""
+    namespace = runpy.run_path(str(EXAMPLES / "freshness_window.py"))
+    outcomes = namespace["OUTCOMES"]
+
+    exactly_60 = outcomes["exactly 60 seconds old"]
+    assert exactly_60.decision.value == "sealed"
+    assert exactly_60.truth_state.value == "sealed"
+    assert exactly_60.reason_codes == ("SEALED_WITH_REQUIRED_EVIDENCE",)
+
+    old = outcomes["61 seconds old"]
+    assert old.decision.value == "blocked"
+    assert old.truth_state.value == "stale"
+    assert old.reason_codes == ("STALE_OBSERVATION",)
+
+    future = outcomes["future timestamp"]
+    assert future.decision.value == "blocked"
+    assert future.truth_state.value == "stale"
+    assert future.reason_codes == ("STALE_OBSERVATION",)
+
+
 @pytest.mark.parametrize(
     "example", sorted(EXAMPLES.glob("*.json")), ids=lambda p: p.name
 )
-def test_example_normalizes_cleanly(example: Path) -> None:
-    """Every raw-response example is a complete, normalizable input.
-
-    Examples are copy-paste sources; one that fails normalization would
-    teach a reader an incomplete input shape.
-    """
-    raw = json.loads((EXAMPLES / example.name).read_text(encoding="utf-8"))
+def test_json_example_loads_at_runtime(example: Path) -> None:
+    raw = json.loads(example.read_text(encoding="utf-8"))
     if "claim_type" in raw:
-        pytest.skip("contract document, not a raw response")
+        assert load_contract(example).claim_type.value == raw["claim_type"]
+        return
     normalization = normalize(raw, CLOCK)
     assert normalization.envelope.transport_state is not None
 
 
-def test_pydantic_ai_example_blocks_empty_tool_result() -> None:
-    """The framework-free guard is testable without optional Pydantic-AI."""
-    namespace = runpy.run_path(EXAMPLES / "pydantic_ai_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"], match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL"
-    ):
-        namespace["guard_customer_result"]([])
+@pytest.mark.parametrize(
+    ("filename", "guard_name"),
+    [
+        ("autogen_tool_guard.py", "guard_search_result"),
+        ("crewai_tool_guard.py", "guard_search_result"),
+        ("langchain_tool_guard.py", "guard_search_result"),
+        ("langgraph_tool_guard.py", "guard_search_result"),
+        ("llamaindex_tool_guard.py", "guard_search_result"),
+        ("openai_agents_tool_guard.py", "guard_search_result"),
+        ("pydantic_ai_guard.py", "guard_customer_result"),
+        ("smolagents_tool_guard.py", "guard_search_result"),
+    ],
+)
+def test_framework_guard_checks_customer_record(filename: str, guard_name: str) -> None:
+    namespace = runpy.run_path(str(EXAMPLES / filename))
+    guard = namespace[guard_name]
+    blocked = namespace["BlockedObservation"]
+    with pytest.raises(blocked, match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL"):
+        guard([])
+    with pytest.raises(blocked, match="MISSING_REQUIRED_FIELD"):
+        guard({"customer_id": "42"})
+    record = {"customer_id": "42", "name": "Ada"}
+    assert guard(record) == record
 
 
-def test_langchain_example_blocks_empty_tool_result() -> None:
-    """The framework-free LangChain guard blocks empty results."""
-    namespace = runpy.run_path(EXAMPLES / "langchain_tool_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"],
-        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
-    ):
-        namespace["guard_search_result"]([])
+def test_autogen_tool_blocks_its_empty_database_result() -> None:
+    namespace = runpy.run_path(str(EXAMPLES / "autogen_tool_guard.py"))
+    with pytest.raises(namespace["BlockedObservation"], match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL"):
+        namespace["search_customer"]("customer 42")
+
+
+def test_openai_tool_explains_blocks_and_hides_internal_errors() -> None:
+    example = runpy.run_path(str(EXAMPLES / "openai_agents_tool_guard.py"))
+    tool_error = example["tool_error"]
+    with pytest.raises(example["BlockedObservation"]) as blocked:
+        example["guard_search_result"]([])
+    message = tool_error(None, blocked.value)
+    assert message == str(blocked.value)
+    assert "EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in message
+    assert tool_error(None, RuntimeError("internal detail")) == (
+        "An error occurred while running the tool."
+    )
 
 
 def test_langchain_example_docstring_documents_installation() -> None:
@@ -78,39 +116,11 @@ def test_langchain_example_docstring_documents_installation() -> None:
     assert "search_customer.invoke" in doc or "build_tool().invoke" in doc
 
 
-def test_llamaindex_example_blocks_empty_tool_result() -> None:
-    """The framework-free LlamaIndex guard blocks empty results and seals verified ones."""
-    namespace = runpy.run_path(EXAMPLES / "llamaindex_tool_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"],
-        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
-    ):
-        namespace["guard_search_result"]([])
-
-    # Valid observation seals cleanly
-    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
-    assert verified == {"customer_id": "42", "name": "Ada"}
-
-
 def test_llamaindex_example_docstring_documents_installation() -> None:
     """The example documents how to install the optional LlamaIndex dependency."""
     doc = (EXAMPLES / "llamaindex_tool_guard.py").read_text(encoding="utf-8")
     assert "Install ``llama-index-core``" in doc
     assert "FunctionTool" in doc
-
-
-def test_crewai_example_blocks_empty_tool_result() -> None:
-    """The framework-free CrewAI guard blocks empty results and seals verified ones."""
-    namespace = runpy.run_path(EXAMPLES / "crewai_tool_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"],
-        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
-    ):
-        namespace["guard_search_result"]([])
-
-    # Valid observation seals cleanly
-    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
-    assert verified == {"customer_id": "42", "name": "Ada"}
 
 
 def test_crewai_example_docstring_documents_installation() -> None:
@@ -120,50 +130,11 @@ def test_crewai_example_docstring_documents_installation() -> None:
     assert "search_customer.run" in doc or "build_tool().run" in doc
 
 
-def test_langgraph_example_blocks_empty_tool_result() -> None:
-    """The framework-free LangGraph guard blocks empty results and seals valid ones."""
-    namespace = runpy.run_path(EXAMPLES / "langgraph_tool_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"],
-        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
-    ):
-        namespace["guard_search_result"]([])
-
-    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
-    assert verified == {"customer_id": "42", "name": "Ada"}
-
-
 def test_langgraph_example_docstring_documents_installation() -> None:
     """The example documents its optional LangGraph dependencies."""
     doc = (EXAMPLES / "langgraph_tool_guard.py").read_text(encoding="utf-8")
     assert "Install ``langgraph`` and ``langchain-core``" in doc
     assert "ToolNode" in doc
-
-
-def test_smolagents_example_blocks_empty_tool_result() -> None:
-    """The framework-free smolagents guard blocks empty results and seals valid ones."""
-    namespace = runpy.run_path(EXAMPLES / "smolagents_tool_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"],
-        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
-    ):
-        namespace["guard_search_result"]([])
-
-    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
-    assert verified == {"customer_id": "42", "name": "Ada"}
-
-
-def test_autogen_example_blocks_empty_tool_result() -> None:
-    """The AutoGen tool function raises on its empty stand-in result; valid records seal."""
-    namespace = runpy.run_path(EXAMPLES / "autogen_tool_guard.py")
-    blocked = namespace["BlockedObservation"]
-    with pytest.raises(blocked, match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL"):
-        namespace["search_customer"]("customer 42")
-    with pytest.raises(blocked, match="MISSING_REQUIRED_FIELD"):
-        namespace["guard_search_result"]({"customer_id": "42"})
-
-    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
-    assert verified == {"customer_id": "42", "name": "Ada"}
 
 
 def test_autogen_example_docstring_documents_installation() -> None:
@@ -180,36 +151,9 @@ def test_smolagents_example_docstring_documents_installation() -> None:
     assert "from smolagents import tool" in doc
 
 
-def test_openai_agents_example_blocks_empty_and_seals_valid_result() -> None:
-    """The framework-free OpenAI Agents guard blocks empty results and seals valid ones."""
-    namespace = runpy.run_path(EXAMPLES / "openai_agents_tool_guard.py")
-    with pytest.raises(
-        namespace["BlockedObservation"],
-        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
-    ):
-        namespace["guard_search_result"]([])
-
-    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
-    assert verified == {"customer_id": "42", "name": "Ada"}
-
-
-def test_openai_agents_example_failure_error_is_safe() -> None:
-    """The SDK callback forwards ResultSeal reasons and hides other exceptions."""
-    namespace = runpy.run_path(EXAMPLES / "openai_agents_tool_guard.py")
-    blocked = namespace["BlockedObservation"]
-    blocked_result = namespace["guard_search_result"]
-
-    with pytest.raises(blocked, match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL") as exc_info:
-        blocked_result([])
-
-    assert namespace["tool_failure_error"](None, exc_info.value) == str(exc_info.value)
-    assert namespace["tool_failure_error"](None, RuntimeError("internal")) == (
-        "An error occurred while running the tool."
-    )
-
-
 def test_openai_agents_example_docstring_documents_installation() -> None:
     """The example documents the optional OpenAI Agents SDK dependency."""
-    doc = (EXAMPLES / "openai_agents_tool_guard.py").read_text(encoding="utf-8")
+    doc = runpy.run_path(str(EXAMPLES / "openai_agents_tool_guard.py"))["__doc__"]
     assert "pip install openai-agents" in doc
     assert "failure_error_function" in doc
+    assert "EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in doc

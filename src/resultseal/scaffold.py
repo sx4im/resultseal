@@ -21,9 +21,13 @@ from resultseal.errors import (
 )
 from resultseal.limits import Limits
 from resultseal.models import SCHEMA_VERSION, Contract, JsonValue
+from resultseal.normalize import http_target, mcp_text, missing_schema_fields
+from resultseal.rules import unusable_payload
 from resultseal.safeio import load_json, load_yaml, resolve_under_root
 
-CONTRACT_SCHEMA_URL = "https://resultseal.dev/schemas/contract.v1.json"
+CONTRACT_SCHEMA_URL = (
+    "https://raw.githubusercontent.com/sx4im/resultseal/master/schemas/contract.v1.json"
+)
 
 _ADAPTER_KINDS = frozenset({"mcp", "http_json", "json", "stdio", "yaml", "claim_only"})
 _EFFECT_CLAIM_TYPES = frozenset({"effect_observed", "task_complete"})
@@ -326,10 +330,6 @@ def _valid_top_level_keys(payload: Mapping[object, object]) -> set[str]:
     return {key for key in payload if isinstance(key, str) and 1 <= len(key) <= 256}
 
 
-def _is_empty_payload(payload: object) -> bool:
-    return payload is None or payload == "" or payload == {} or payload == []
-
-
 def _non_empty_str(raw: Mapping[object, object], key: str) -> str | None:
     value = raw.get(key)
     return value if isinstance(value, str) and value else None
@@ -347,13 +347,10 @@ def _envelope_sample(
 
 
 def _extract_sample(sample: object) -> _ExtractedSample:
-    if not isinstance(sample, dict):
-        if _is_empty_payload(sample):
-            raise SchemaInvalidError("empty sample payload cannot be used to infer a contract")
-        return _ExtractedSample(payload=sample)
-
-    if not sample:
+    if unusable_payload(sample):
         raise SchemaInvalidError("empty sample payload cannot be used to infer a contract")
+    if not isinstance(sample, dict):
+        return _ExtractedSample(payload=sample)
 
     raw_kind = sample.get("kind")
     explicit_kind = raw_kind if isinstance(raw_kind, str) and raw_kind in _ADAPTER_KINDS else None
@@ -400,35 +397,20 @@ def _looks_like_json_adapter(sample: Mapping[object, object]) -> bool:
 
 
 def _extract_mcp(raw: Mapping[object, object]) -> _ExtractedSample:
-    is_error = raw.get("isError")
-    if is_error is True:
+    is_error = raw.get("isError", False)
+    if not isinstance(is_error, bool):
+        raise SchemaInvalidError("MCP isError field must be a boolean")
+    if is_error:
         raise SchemaInvalidError(
             "errored MCP sample cannot be used to infer a contract", detail="isError is true"
         )
-    if is_error is not None and not isinstance(is_error, bool):
-        raise SchemaInvalidError("MCP isError field must be a boolean")
 
-    payload: object
-    if raw.get("structuredContent") is not None:
-        payload = raw["structuredContent"]
-    elif "content" in raw:
-        content = raw["content"]
-        if not isinstance(content, list):
-            raise SchemaInvalidError("MCP content must be an array")
-        text_parts = [
-            block["text"]
-            for block in content
-            if isinstance(block, dict)
-            and block.get("type") == "text"
-            and isinstance(block.get("text"), str)
-        ]
-        payload = _parse_optional_json_text("\n".join(text_parts)) if text_parts else None
-    elif isinstance(text := raw.get("text"), str):
-        payload = _parse_optional_json_text(text)
-    else:
-        payload = None
-
-    if _is_empty_payload(payload):
+    payload = raw.get("structuredContent")
+    if missing_schema_fields(raw.get("outputSchema", {}), payload):
+        raise SchemaInvalidError("MCP sample is missing required output fields")
+    if payload is None:
+        payload = _parse_optional_json_text(mcp_text(raw) or "")
+    if unusable_payload(payload):
         raise SchemaInvalidError("empty MCP sample payload cannot be used to infer a contract")
     return _envelope_sample(raw, payload)
 
@@ -442,19 +424,17 @@ def _extract_http(raw: Mapping[object, object]) -> _ExtractedSample:
             "HTTP sample status_code must be in 200..399", detail=str(status)
         )
     payload = _parse_strict_body(raw.get("body"), label="HTTP sample body")
-    if _is_empty_payload(payload):
+    if unusable_payload(payload):
         raise SchemaInvalidError("empty HTTP sample body cannot be used to infer a contract")
-    target = (
-        _non_empty_str(raw, "target_ref")
-        or _non_empty_str(raw, "response_target")
-        or _non_empty_str(raw, "request_target")
-    )
+    target = http_target(raw)
+    if target is not None and (not isinstance(target, str) or not target.strip()):
+        raise SchemaInvalidError("HTTP sample target must be a non-empty string")
     return _envelope_sample(raw, payload, target_ref=target)
 
 
 def _extract_json_adapter(raw: Mapping[object, object]) -> _ExtractedSample:
     payload = _parse_strict_body(raw.get("body"), label="JSON sample body")
-    if _is_empty_payload(payload):
+    if unusable_payload(payload):
         raise SchemaInvalidError("empty JSON sample body cannot be used to infer a contract")
     return _envelope_sample(raw, payload)
 
@@ -476,11 +456,11 @@ def _extract_stdio(raw: Mapping[object, object]) -> _ExtractedSample:
             payload = _parse_strict_body(stdout, label="stdio JSON stdout")
         else:
             payload = _parse_optional_json_text(stdout)
-    elif isinstance(stdout, (dict, list, int, float, bool)):
+    elif isinstance(stdout, (dict, list)):
         payload = stdout
     else:
         payload = None
-    if _is_empty_payload(payload):
+    if unusable_payload(payload):
         raise SchemaInvalidError("empty stdio stdout cannot be used to infer a contract")
     return _envelope_sample(raw, payload)
 
@@ -490,7 +470,7 @@ def _extract_yaml_adapter(raw: Mapping[object, object]) -> _ExtractedSample:
     if not isinstance(value, str):
         raise SchemaInvalidError("yaml inputs require a string 'value'")
     payload = load_yaml(value.encode("utf-8"), Limits())
-    if _is_empty_payload(payload):
+    if unusable_payload(payload):
         raise SchemaInvalidError("empty YAML sample payload cannot be used to infer a contract")
     return _envelope_sample(raw, payload)
 

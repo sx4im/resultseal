@@ -8,6 +8,7 @@ targets a developer terminal.
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from resultseal.rules import Evaluation
 _SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 _REPOSITORY_URL = "https://github.com/sx4im/resultseal"
 _MAX_EVENT_MESSAGE_LEN = 240
+_REDACTED = "[REDACTED]"
+_INVALID_XML_CHAR = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,7 @@ def redact_record(
     redacted = dict(record)
     for name in fields:
         if name in redacted:
-            redacted[name] = "[REDACTED]"
+            redacted[name] = _REDACTED
     return redacted
 
 
@@ -87,14 +90,16 @@ def render_markdown(
     clock_note: str | None = None,
 ) -> str:
     """Terminal-readable report with the six CLI_CONTRACT sections."""
-    codes_raw = record.get("reason_codes") or []
-    codes = [str(code) for code in codes_raw] if isinstance(codes_raw, list) else []
-    codes_text = ", ".join(codes) if codes else "(none)"
+    codes_raw = record.get("reason_codes")
+    if isinstance(codes_raw, list) and codes_raw:
+        codes_text = ", ".join(str(code) for code in codes_raw)
+    else:
+        codes_text = _REDACTED if codes_raw == _REDACTED else "(none)"
     evidence_raw = record.get("evidence_refs")
     if isinstance(evidence_raw, list) and evidence_raw:
         evidence_text = "\n".join(f"- {ref}" for ref in evidence_raw)
     else:
-        evidence_text = "(none)"
+        evidence_text = _REDACTED if evidence_raw == _REDACTED else "(none)"
     lines = [
         "# ResultSeal Report",
         "",
@@ -161,7 +166,9 @@ def render_junit(outcomes: Sequence[ReplayOutcome]) -> str:
                 detail_lines.append(f"fingerprint: {outcome.fingerprint}")
             failure.text = "\n".join(detail_lines)
     ET.indent(root, space="  ")
-    return ET.tostring(root, encoding="unicode", xml_declaration=True)
+    # ElementTree escapes markup but permits code points forbidden in XML 1.0.
+    xml = ET.tostring(root, encoding="unicode", xml_declaration=True)
+    return _INVALID_XML_CHAR.sub("\ufffd", xml)
 
 
 def render_sarif(

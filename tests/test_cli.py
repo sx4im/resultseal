@@ -69,7 +69,17 @@ def test_check_invalid_stdin_json(monkeypatch) -> None:  # type: ignore[no-untyp
     assert main(["check", "-", "--contract", str(EXAMPLES / "customer_contract.json")]) == 2
 
 
-def test_check_oversized_stdin_exits_three(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["check", "-", "--contract", str(EXAMPLES / "customer_contract.json"), CLOCK],
+        ["init", "-", "--tool", "mcp__github__get_issue", "--stdout"],
+    ],
+    ids=["check", "init"],
+)
+def test_oversized_stdin_exits_three(
+    args: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     class BoundedBuffer:
         def __init__(self) -> None:
             self._done = False
@@ -85,8 +95,7 @@ def test_check_oversized_stdin_exits_three(monkeypatch, capsys) -> None:  # type
         buffer = BoundedBuffer()
 
     monkeypatch.setattr(sys, "stdin", FakeStdin())
-    contract_path = EXAMPLES / "customer_contract.json"
-    assert main(["check", "-", "--contract", str(contract_path), CLOCK]) == 3
+    assert main(args) == 3
     assert "LIMIT_EXCEEDED" in capsys.readouterr().err
 
 
@@ -242,6 +251,26 @@ def test_check_markdown_format(tmp_path, capsys) -> None:  # type: ignore[no-unt
     assert "## Decision" in capsys.readouterr().out
 
 
+def test_check_markdown_redacts_identity_and_evidence(capsys: pytest.CaptureFixture[str]) -> None:
+    args = [
+        "check", str(EXAMPLES / "mcp_result.json"), "--contract",
+        str(EXAMPLES / "customer_contract.json"), CLOCK, "--format", "md",
+    ]
+    for field in ("source_ref", "target_ref", "tool_name", "evidence_refs", "reason_codes"):
+        args.extend(["--redact", field])
+    assert main(args) == 0
+    output = capsys.readouterr().out
+    assert "tool=[REDACTED] source=[REDACTED] target=[REDACTED] evidence=[REDACTED]" in output
+    assert "## Evidence\n[REDACTED]" in output
+    assert "## Reason codes\n[REDACTED]" in output
+
+
+def test_utc_clock_overflow_is_invalid(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["replay", str(FIXTURES / "empty-result.yaml"), "--now=0001-01-01T00:00:00+01:00"]
+    assert main(args) == 2
+    assert "INVALID_ARGUMENT" in capsys.readouterr().err
+
+
 def test_check_redact(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
     response, contract = sealed_case(tmp_path)
     main(
@@ -301,6 +330,27 @@ def test_replay_empty_directory_is_invalid(tmp_path) -> None:  # type: ignore[no
     assert main(["replay", str(tmp_path), CLOCK]) == 2
 
 
+def test_replay_directory_includes_uppercase_yaml(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = (FIXTURES / "empty-result.yaml").read_text(encoding="utf-8")
+    write(tmp_path, "matching.yaml", raw)
+    write(tmp_path, "mismatch.YML", raw.replace("decision: blocked", "decision: sealed"))
+    assert main(["replay", str(tmp_path), CLOCK]) == 1
+    assert "2 fixtures: 1 matched, 1 mismatched" in capsys.readouterr().out
+
+
+def test_replay_unreadable_directory_is_invalid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unreadable(path: Path) -> None:
+        raise PermissionError(str(path))
+
+    monkeypatch.setattr(Path, "iterdir", unreadable)
+    assert main(["replay", str(tmp_path), CLOCK]) == 2
+    assert "PARSE_FAILED" in capsys.readouterr().err
+
+
 def test_replay_rejection_with_wrong_code_is_a_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
     raw = (FIXTURES / "unsafe-input.yaml").read_text(encoding="utf-8").replace(
         "- UNSAFE_INPUT", "- PARSE_FAILED"
@@ -317,6 +367,66 @@ def test_replay_rejection_json_names_the_code(capsys) -> None:  # type: ignore[n
         "fixture": "unsafe-input",
         "reason_codes": ["UNSAFE_INPUT"],
     }
+
+
+def test_replay_rejection_json_respects_redaction(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["replay", str(FIXTURES / "unsafe-input.yaml"), CLOCK, "--format", "json"]
+    assert main([*args, "--redact", "fixture", "--redact", "reason_codes"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "decision": "rejected",
+        "fixture": "[REDACTED]",
+        "reason_codes": "[REDACTED]",
+    }
+
+
+@pytest.mark.parametrize("with_contract", [False, True])
+def test_replay_prepared_rejection_is_mismatch_and_continues(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], with_contract: bool
+) -> None:
+    fixture: dict[str, object] = {
+        "fixture_version": 1,
+        "name": "prepares",
+        "input": {"kind": "json", "source_ref": "local://db", "target_ref": "customer:42"},
+        "expected": {"decision": "rejected"},
+    }
+    if with_contract:
+        fixture["contract"] = SEALED_CONTRACT
+    path = write(tmp_path, "prepares.json", json.dumps(fixture))
+    args = ["replay", str(path), str(FIXTURES / "empty-result.yaml"), CLOCK]
+    assert main(args) == 1
+    output = capsys.readouterr().out
+    assert "MISMATCH: prepares -> prepared" in output
+    assert "2 fixtures: 1 matched, 1 mismatched" in output
+
+    assert main([*args, "--format", "json"]) == 1
+    first, second = map(json.loads, capsys.readouterr().out.splitlines())
+    assert first == {"decision": None, "fixture": "prepares", "reason_codes": []}
+    assert second["decision"] == "blocked"
+
+
+def test_replay_rejected_input_with_contract_still_matches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = {
+        "fixture_version": 1,
+        "name": "refused",
+        "input": {"kind": "http_json", "status_code": "oops"},
+        "contract": SEALED_CONTRACT,
+        "expected": {"decision": "rejected", "reason_codes": ["SCHEMA_INVALID"]},
+    }
+    path = write(tmp_path, "refused.json", json.dumps(fixture))
+    assert main(["replay", str(path), CLOCK]) == 0
+    assert "MATCH: refused -> rejected (SCHEMA_INVALID)" in capsys.readouterr().out
+
+
+def test_rejection_does_not_satisfy_an_expected_truth_state(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = (FIXTURES / "unsafe-input.yaml").read_text(encoding="utf-8")
+    raw = raw.replace("expected:", "expected:\n  truth_state: sealed")
+    path = write(tmp_path, "truth.yaml", raw)
+    assert main(["replay", str(path), CLOCK]) == 1
+    assert "expected: sealed/rejected" in capsys.readouterr().out
 
 
 def test_replay_unsafe_fixture_document_exits_three(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -391,7 +501,25 @@ def test_replay_junit_all_pass_and_deterministic(capsys) -> None:  # type: ignor
     assert suite.findall(".//failure") == []
 
 
-def test_replay_junit_mismatch_and_rejection_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize(
+    ("document", "exit_code", "error"),
+    [
+        ("fixture_version: 1\n", 2, "CONTRACT_INVALID"),
+        ("fixture_version: 1\nname: &tag case\n", 3, "UNSAFE_INPUT"),
+    ],
+)
+def test_junit_does_not_emit_a_partial_suite_on_invalid_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], document: str, exit_code: int, error: str
+) -> None:
+    invalid = write(tmp_path, "bad.yaml", document)
+    valid = FIXTURES / "empty-result.yaml"
+    assert main(["replay", str(valid), str(invalid), "--format", "junit"]) == exit_code
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert error in captured.err
+
+
+def _mismatched_fixtures(tmp_path: Path) -> tuple[Path, Path]:
     tampered = write(
         tmp_path,
         "tampered.yaml",
@@ -406,6 +534,13 @@ def test_replay_junit_mismatch_and_rejection_mismatch(tmp_path, capsys) -> None:
         .read_text(encoding="utf-8")
         .replace("- UNSAFE_INPUT", "- PARSE_FAILED"),
     )
+    return tampered, wrong_rej
+
+
+def test_replay_junit_mismatch_and_rejection_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tampered, wrong_rej = _mismatched_fixtures(tmp_path)
     args = [
         "replay",
         str(FIXTURES / "complete-fresh-result.yaml"),
@@ -451,21 +586,10 @@ def test_replay_sarif_all_pass_and_deterministic(capsys) -> None:  # type: ignor
     assert run["results"] == []
 
 
-def test_replay_sarif_mismatch_and_rejection_mismatch(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
-    tampered = write(
-        tmp_path,
-        "tampered.yaml",
-        (FIXTURES / "empty-result.yaml")
-        .read_text(encoding="utf-8")
-        .replace("decision: blocked", "decision: sealed"),
-    )
-    wrong_rej = write(
-        tmp_path,
-        "wrong-rej.yaml",
-        (FIXTURES / "unsafe-input.yaml")
-        .read_text(encoding="utf-8")
-        .replace("- UNSAFE_INPUT", "- PARSE_FAILED"),
-    )
+def test_replay_sarif_mismatch_and_rejection_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tampered, wrong_rej = _mismatched_fixtures(tmp_path)
     args = [
         "replay",
         str(FIXTURES / "complete-fresh-result.yaml"),
@@ -576,26 +700,6 @@ def test_init_reads_single_stdin_sample_and_rejects_duplicate_stdin(
 
     assert main(["init", "-", "-", "--tool", "mcp__github__get_issue", "--stdout"]) == 2
     assert "INVALID_ARGUMENT" in capsys.readouterr().err
-
-
-def test_init_oversized_stdin_exits_three(monkeypatch, capsys) -> None:  # type: ignore[no-untyped-def]
-    class BoundedBuffer:
-        def __init__(self) -> None:
-            self._done = False
-
-        def read(self, n: int | None = None) -> bytes:
-            assert n is not None and n > 0
-            if self._done:
-                return b""
-            self._done = True
-            return b"a" * n
-
-    class FakeStdin:
-        buffer = BoundedBuffer()
-
-    monkeypatch.setattr(sys, "stdin", FakeStdin())
-    assert main(["init", "-", "--tool", "mcp__github__get_issue", "--stdout"]) == 3
-    assert "LIMIT_EXCEEDED" in capsys.readouterr().err
 
 
 def test_init_unsafe_inputs_exit_three(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]

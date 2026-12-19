@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 
@@ -23,7 +24,12 @@ from resultseal import (
     seal_mcp_result,
     seal_tool,
 )
-from resultseal.errors import InvalidArgumentError, LimitExceededError, SchemaInvalidError
+from resultseal.errors import (
+    InvalidArgumentError,
+    LimitExceededError,
+    ParseFailedError,
+    SchemaInvalidError,
+)
 from resultseal.limits import Limits
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -143,6 +149,39 @@ def test_mcp_dict_with_direct_text_field() -> None:
     }
 
 
+def test_mcp_flat_text_takes_precedence_even_when_empty() -> None:
+    content = [{"type": "text", "text": '{"customer_id":"42","name":"Ada"}'}]
+    checked = check_mcp_result({"text": "", "content": content}, CUSTOMER_CONTRACT, now=NOW)
+    assert checked.truth_state is TruthState.EMPTY
+
+
+def test_mcp_json_text_respects_output_schema() -> None:
+    response = {
+        "text": '{"customer_id":"42","name":"Ada"}',
+        "outputSchema": {"required": ["email"]},
+    }
+    checked = check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW)
+    assert checked.reason_codes == ("MISSING_REQUIRED_FIELD",)
+    response["outputSchema"] = {"required": ["name"]}
+    assert check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW).sealed
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"isError": "true"},
+        {"is_error": 1},
+        {"isError": None},
+        {"outputSchema": None},
+        {"output_schema": {"required": "email"}},
+    ],
+)
+def test_mcp_invalid_protocol_fields_are_not_discarded(fields: dict[str, object]) -> None:
+    response = {"text": '{"customer_id":"42","name":"Ada"}', **fields}
+    with pytest.raises(SchemaInvalidError):
+        check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW)
+
+
 def test_mcp_content_block_dicts_and_objects() -> None:
     dict_blocks = [
         {"type": "image", "data": "ignored"},
@@ -232,20 +271,20 @@ def test_mcp_plain_and_json_strings() -> None:
         '{"customer_id": "42", "name": "Ada", "score": NaN}',
         '{"customer_id": "42", "name": "Ada", "score": Infinity}',
         '{"customer_id": "42", "name": "Ada", "score": -Infinity}',
+        '{"customer_id": "42", "name": ',
+        '{"customer_id":"42","name":"Ada","name":"Grace"}',
     ],
 )
-def test_mcp_non_finite_json_is_not_parsed_as_json_document(text: str) -> None:
-    adapted = mcp_adapter_input(
-        [{"type": "text", "text": text}],
-        source_ref="mcp://crm-server",
-        target_ref="customer:42",
-    )
-    assert adapted["kind"] == "mcp"
-    checked = check_mcp_result(
-        [{"type": "text", "text": text}], CUSTOMER_CONTRACT, now=NOW
-    )
-    assert not checked.sealed
-    assert checked.reason_codes == ("MISSING_REQUIRED_FIELD",)
+def test_mcp_invalid_json_cannot_seal_as_plain_text(text: str) -> None:
+    permissive = {**FRESH_CONTRACT_DATA, "required_fields": []}
+    with pytest.raises(ParseFailedError):
+        check_mcp_result([{"type": "text", "text": text}], permissive, now=NOW)
+
+
+def test_mcp_json_text_is_bounded_before_decoding() -> None:
+    document = '{"customer_id":"42","name":"Ada"}' + " " * Limits().max_file_bytes
+    with pytest.raises(LimitExceededError):
+        check_mcp_result(document, CUSTOMER_CONTRACT, now=NOW)
 
 
 @pytest.mark.parametrize(
@@ -309,6 +348,35 @@ def test_mcp_explicit_identity_mismatch_and_contract_sources() -> None:
     assert not checked.sealed
     assert checked.truth_state is TruthState.SOURCE_MISMATCH
     assert checked.reason_codes == ("SOURCE_MISMATCH", "TARGET_MISMATCH")
+
+
+def test_mcp_result_metadata_is_not_replaced_by_contract_or_clock_defaults() -> None:
+    response = {
+        "text": '{"customer_id":"42","name":"Ada"}',
+        "source_ref": "mcp://other",
+        "target_ref": "customer:99",
+        "source_version": "v4",
+    }
+    checked = check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW)
+    assert checked.reason_codes == ("SOURCE_MISMATCH", "TARGET_MISMATCH")
+    assert checked.envelope.source_version == "v4"
+    with pytest.raises(SchemaInvalidError):
+        check_mcp_result(response, CUSTOMER_CONTRACT, source_ref="mcp://crm-server", now=NOW)
+
+    @seal_tool(FRESH_CONTRACT, kind="mcp", now=NOW)
+    def cached() -> object:
+        return {
+            "structuredContent": {"customer_id": "42", "name": "Ada"},
+            "observed_at": "2026-08-21T10:00:00Z",
+        }
+
+    with pytest.raises(BlockedObservation, match="STALE_OBSERVATION"):
+        cached()
+
+
+def test_mcp_payload_fields_are_not_envelope_metadata() -> None:
+    record = {"customer_id": "42", "name": "Ada", "source_ref": "customer-provided"}
+    assert seal_mcp_result({"structuredContent": record}, CUSTOMER_CONTRACT, now=NOW) == record
 
 
 # --- seal_tool ---
@@ -411,6 +479,23 @@ def test_seal_tool_rejects_invalid_kind_eagerly() -> None:
     for bad_kind in bad_kinds:
         with pytest.raises(InvalidArgumentError):
             seal_tool(CUSTOMER_CONTRACT, kind=bad_kind)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("kind", ["http_json", "stdio"])
+def test_transport_tool_cannot_switch_to_json_to_skip_failure(
+    kind: Literal["http_json", "stdio"],
+) -> None:
+    @seal_tool(CUSTOMER_CONTRACT, kind=kind, now=NOW)
+    def failed_tool() -> object:
+        return {
+            "kind": "json",
+            "status_code": 500,
+            "exit_code": 1,
+            "body": {"customer_id": "42", "name": "Ada"},
+        }
+
+    with pytest.raises(SchemaInvalidError):
+        failed_tool()
 
 
 def test_seal_tool_mcp_kind() -> None:

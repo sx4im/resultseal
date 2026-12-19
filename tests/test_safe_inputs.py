@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
 
 from resultseal.errors import (
@@ -11,9 +14,33 @@ from resultseal.errors import (
     UnsafeInputError,
 )
 from resultseal.limits import Limits, walk_bounds
-from resultseal.safeio import load_json, load_yaml, resolve_under_root
+from resultseal.safeio import load_json, load_yaml, read_bounded, resolve_under_root
 
 TIGHT = Limits(max_file_bytes=64, max_depth=8, max_nodes=32, max_string_chars=32)
+
+
+def test_bounded_file_read_keeps_one_overflow_byte(tmp_path: Path) -> None:
+    path = tmp_path / "response.json"
+    path.write_bytes(b" " * 1024)
+    assert len(read_bounded(path, TIGHT)) == TIGHT.max_file_bytes + 1
+
+
+@pytest.mark.parametrize("loader", [load_json, load_yaml])
+def test_duplicate_keys_cannot_replace_an_error_flag(
+    loader: Callable[[bytes, Limits], object],
+) -> None:
+    with pytest.raises(ParseFailedError, match="duplicate key"):
+        loader(b'{"result": {"isError": true, "isError": false}}', TIGHT)
+
+
+def test_unquoted_yaml_boolean_key_is_rejected_as_non_string() -> None:
+    with pytest.raises(SchemaInvalidError):
+        load_yaml(b"payload: {yes: 1}", TIGHT)
+
+
+def test_invalid_yaml_unicode_escape_has_a_stable_error() -> None:
+    with pytest.raises(ParseFailedError):
+        load_yaml(b'a: "\\U00110000"', TIGHT)
 
 
 def test_oversize_rejected_before_parse() -> None:
@@ -25,8 +52,8 @@ def test_oversize_rejected_before_parse() -> None:
 
 
 def test_deep_nesting_rejected() -> None:
-    doc = "[" * 40 + "]" * 40
-    with pytest.raises(LimitExceededError):
+    doc = "[" * 9 + "]" * 9
+    with pytest.raises(LimitExceededError, match="nesting"):
         load_json(doc.encode(), TIGHT)
 
 
@@ -67,9 +94,8 @@ def test_long_string_rejected() -> None:
 
 
 def test_node_count_rejected() -> None:
-    doc = "[" * 10 + "0," * 30 + "]" * 10
-    with pytest.raises(LimitExceededError):
-        load_json(doc.encode(), TIGHT)
+    with pytest.raises(LimitExceededError, match="nodes"):
+        load_json(b"[1,2,3]", Limits(max_nodes=3))
 
 
 def test_benign_documents_load() -> None:
@@ -131,8 +157,8 @@ def test_billion_laughs_style_document_never_expands() -> None:
         b"a0: &a0 [1,1,1,1,1,1,1,1,1]\n"
         b"a1: &a1 [*a0,*a0,*a0,*a0,*a0,*a0,*a0,*a0,*a0]\n"
     )
-    with pytest.raises(UnsafeInputError):
-        load_yaml(bomb, TIGHT)
+    with pytest.raises(UnsafeInputError, match="anchors and aliases"):
+        load_yaml(bomb, Limits())
 
 
 def test_walk_bounds_direct() -> None:

@@ -434,3 +434,113 @@ the payload and hashed content. Non-text blocks are ignored, a flat `text`
 still takes precedence, and an empty or text-free `content` array stays an
 empty observation. `isError: true` blocks as `PROTOCOL_CONFLICT` as before.
 The playground adapter mirrors the rule.
+
+## D40 — 2026-12-19 — Keep the Stripe and kubectl observations distinct
+
+The Stripe list envelope has fields but lacks the required customer ID and
+email, so the result is partial. The kubectl command returns empty stdout,
+so its result is empty. Both block. The catalog and replay suite keep both
+examples to show why a successful request alone cannot establish absence.
+
+## D41 — 2026-12-19 — Reject ambiguous inputs before promotion
+
+JSON and YAML keys must be unique. A later duplicate could otherwise replace
+the field that determines the decision. A supplied MCP error flag must be
+boolean, and its schema’s required list must contain strings. Conflicting HTTP
+response targets are invalid. Wrappers preserve reported identity and freshness
+when present and reject conflicts with explicit references. The hook uses the
+same MCP helper as Python callers.
+
+Blank text provides no observation and blank references provide no evidence.
+Zero and false remain valid JSON values. Preclassified blocking states cannot
+be overridden by supplying a different payload. A default timestamp preserves
+the injected clock’s microseconds so a zero-second age limit works exactly.
+
+## D42 — 2026-12-19 — Separate fixture rejection from a blocked decision
+
+A rejection fixture tests input preparation, even when it includes a contract.
+Successful preparation is a mismatch. It has no decision or fingerprint.
+An actual rejection has a code and no truth state. This keeps a blocked
+evaluation from passing a test intended to exercise the loader or adapter.
+JSON reports redact named fields before computing a fingerprint. Markdown
+also honors redaction of tool and target names. JUnit replaces characters
+that XML 1.0 cannot represent.
+
+## D43 — 2026-12-19 — Keep the first example independent of the checkout
+
+The README starts with a complete in-memory example. Its Python snippets run
+in order in an empty directory. Catalog and HTML checks compare actual fixture
+names and outcomes even without Node. The browser explains its verdict using
+the same text as the reason-code list. The scaffolder links editors to the
+public contract schema on GitHub. Loading a contract never fetches that URL.
+
+## D44 — 2026-12-19 — Keep source archives free of local caches
+
+A local build included `.impeccable/hook.cache.json` even though Git ignored
+it via `.git/info/exclude`. Exclude both `.impeccable/` and `graft/` in the
+source distribution configuration. D31 still excludes local agent directories.
+The wheel continues to contain only the Python package and distribution metadata.
+
+## D45 — 2026-12-19 — Preserve time precision and CI failure semantics
+
+A browser date truncated a future observation by one microsecond and accepted
+it at a zero-second age limit. Compare integer microseconds in the browser
+using the same six fractional digits that Python retains. A missing or
+malformed fixture document exits before rendering a CI report. Regression
+tests keep the distinction between that error and a completed suite with a
+mismatched expectation.
+
+## D46 — 2026-12-19 — Reuse the Stripe fixture in the playground
+
+The Stripe example from [#71](https://github.com/sx4im/resultseal/pull/71)
+uses the same response and required fields as the existing list fixture.
+The list has metadata but no customer ID or email. Its result is partial
+and blocked. Adding a browser entry leaves the fixture count unchanged.
+
+## D47 — 2026-12-19 — Require compatible MCP checks in the plugin
+
+With ResultSeal 0.4.0 installed, a guarded response containing a string
+`"false"` for `isError` and otherwise complete customer data passed the
+hook. The 0.5 plugin checks for a compatible 0.x package before processing
+guarded results and reports an upgrade instruction for 0.4.0. The uv
+fallback requests the same range. Projects without a matching contract
+retain their existing behavior.
+
+## D48 — 2026-12-19 — Keep the selected example and verdict in sync
+
+The playground uses a native picker for its twelve examples. A saved URL
+selects the same example on desktop and mobile. Reset restores both input
+documents. Editing either hides the old verdict until the inputs match
+the last evaluation or the user evaluates them again. The page follows
+the system color preference and needs no additional runtime dependency.
+
+## D49 — 2026-12-19 — Test installed integrations separately
+
+Run the seven example scripts in separate environments with their optional
+dependencies on pull requests that change the examples, public integration
+points, or package version. Each script must run successfully and report
+the expected reason for blocking an empty observation. Core tests still
+run without any framework, model service or credentials. Windows CI covers
+the packaged CLI and hook tests alongside the Linux Python matrix.
+
+## D50 — 2026-12-19 — Show both edges of a freshness window
+
+The example from [#72](https://github.com/sx4im/resultseal/pull/72)
+fixes the reference clock and changes only the observation timestamp.
+It shows that the 60-second maximum age is inclusive. An older record
+and a timestamp in the future both fail the same freshness requirement.
+
+## D51 — 2026-12-19 — Compare release metadata to the package
+
+Both plugin manifests can agree on a stale version. Compare them to the
+imported package version. Parse the playground's existing JSON-LD and
+check the source-code entry against that same version. The checks run
+offline, even before the package has reached a registry.
+
+## D52 — 2026-12-19 — Limit error details sent to the agent
+
+The [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/tools/#handling-errors-in-function-tools)
+example uses the tool's error callback. It passes through the truth state
+and reason codes in a `BlockedObservation` and uses a fixed generic message
+for other exceptions. The example invokes the tool directly. The SDK is
+an optional example dependency and stays out of the core installation.

@@ -1,19 +1,9 @@
-"""Thin, zero-dependency drop-in wrappers for MCP tool results and agent tools.
-
-These helpers graduate the repeated guard boilerplate from framework tool
-definitions and MCP client handlers without importing any agent framework or
-MCP SDK. Framework decorators (LangChain ``@tool``, Pydantic-AI
-``@agent.tool_plain``, smolagents ``@tool``, CrewAI ``@tool``, LlamaIndex
-``FunctionTool``, AutoGen) introspect ``__name__``, ``__doc__``,
-``__annotations__``, and ``inspect.signature`` transparently through
-:func:`seal_tool`.
-"""
+"""Guard MCP results and agent tools without importing a framework or MCP SDK."""
 
 from __future__ import annotations
 
 import functools
 import inspect
-import json
 from collections.abc import Callable, Coroutine, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -21,14 +11,16 @@ from typing import Any, Literal, ParamSpec, Protocol, TypeAlias, cast, overload
 
 from resultseal.api import BlockedObservation, CheckResult, check, load_contract
 from resultseal.errors import InvalidArgumentError, SchemaInvalidError
-from resultseal.limits import Limits
+from resultseal.limits import Limits, check_size
 from resultseal.models import Contract
+from resultseal.safeio import load_json
 
 ContractSource: TypeAlias = Contract | str | Path | Mapping[str, object]
 WrapperKind: TypeAlias = Literal["json", "mcp", "http_json", "stdio"]
 NowProvider: TypeAlias = datetime | Callable[[], datetime]
 
 _WRAPPER_KINDS = frozenset({"json", "mcp", "http_json", "stdio"})
+_MISSING = object()
 
 _P = ParamSpec("_P")
 
@@ -59,11 +51,11 @@ def mcp_adapter_input(
     (``[{"type": "text", "text": "..."}]`` or objects with ``.type`` /
     ``.text``), and JSON or plain text strings.
 
-    Text blocks containing a JSON object or array are parsed safely (rejecting
-    non-finite constants) and emitted as ``kind: "json"`` so large JSON
-    payloads are bounded per string, depth, and node count rather than as a
-    single 16 KiB string. When ``isError`` is true or ``structuredContent`` is
-    present, emits ``kind: "mcp"`` and preserves ``outputSchema`` if supplied.
+    Mapping results can carry their own source, target, timestamp and version.
+    The supplied references fill in missing values. Flat text takes precedence
+    over content blocks. Text starting with ``{`` or ``[`` must be valid bounded
+    JSON. If an output schema is present the parsed document becomes structured
+    content so the MCP adapter still checks its required fields.
     """
     identity: dict[str, object] = {
         "source_ref": source_ref,
@@ -72,32 +64,27 @@ def mcp_adapter_input(
     }
     if tool_call_id is not None:
         identity["tool_call_id"] = tool_call_id
+    if isinstance(result, Mapping):
+        for key in ("source_ref", "target_ref", "observed_at", "source_version"):
+            if key in result:
+                identity[key] = result[key]
 
     structured, is_error, output_schema, text = _extract_mcp_fields(result)
+    if not is_error and structured is None and text.lstrip().startswith(("{", "[")):
+        document = _json_document(text)
+        if output_schema is _MISSING:
+            return {"kind": "json", **identity, "body": document}
+        structured = document
+        text = ""
 
-    if is_error or structured is not None:
-        mcp: dict[str, object] = {"kind": "mcp", **identity, "isError": is_error}
-        if structured is not None:
-            mcp["structuredContent"] = structured
-        if output_schema is not None:
-            mcp["outputSchema"] = output_schema
-        if text:
-            mcp["text"] = text
-        return mcp
-
-    document = _json_document(text)
-    if document is not None:
-        return {"kind": "json", **identity, "body": document}
-
-    fallback: dict[str, object] = {
-        "kind": "mcp",
-        **identity,
-        "isError": False,
-        "text": text,
-    }
-    if output_schema is not None:
-        fallback["outputSchema"] = output_schema
-    return fallback
+    mcp: dict[str, object] = {"kind": "mcp", **identity, "isError": is_error}
+    if structured is not None:
+        mcp["structuredContent"] = structured
+    if output_schema is not _MISSING:
+        mcp["outputSchema"] = output_schema
+    if text or structured is None:
+        mcp["text"] = text
+    return mcp
 
 
 def check_mcp_result(
@@ -111,8 +98,9 @@ def check_mcp_result(
     now: datetime | None = None,
     limits: Limits | None = None,
 ) -> CheckResult:
-    """Normalize an MCP tool result and evaluate it against *contract*."""
+    """Check the result, rejecting conflicts between explicit and reported references."""
     resolved = _resolve_contract(contract, limits)
+    _check_explicit_refs(result, source_ref, target_ref)
     raw = mcp_adapter_input(
         result,
         source_ref=resolved.source_ref if source_ref is None else source_ref,
@@ -183,6 +171,8 @@ def seal_tool(
         )
 
         def evaluate_output(output: object) -> object:
+            if kind != "json":
+                _check_explicit_refs(output, source_ref, target_ref)
             raw = _build_adapter_input(
                 output,
                 kind=kind,
@@ -227,6 +217,15 @@ def _resolve_now(now: NowProvider | None) -> datetime | None:
     return now
 
 
+def _check_explicit_refs(
+    result: object, source_ref: str | None, target_ref: str | None
+) -> None:
+    if isinstance(result, Mapping):
+        for key, supplied in (("source_ref", source_ref), ("target_ref", target_ref)):
+            if supplied is not None and key in result and result[key] != supplied:
+                raise SchemaInvalidError(f"tool result conflicts with explicit {key}")
+
+
 def _build_adapter_input(
     output: object,
     *,
@@ -255,7 +254,8 @@ def _build_adapter_input(
     if any(not isinstance(key, str) for key in output):
         raise SchemaInvalidError(f"{kind} tool mapping keys must be strings")
     raw: dict[str, object] = dict(output)
-    raw.setdefault("kind", kind)
+    if raw.setdefault("kind", kind) != kind:
+        raise SchemaInvalidError(f"{kind} tool returned a conflicting kind")
     raw.setdefault("source_ref", source_ref)
     # Preserve HTTP response_target / request_target so a fallback target_ref
     # never masks an explicit target identity returned by the tool.
@@ -269,28 +269,29 @@ def _build_adapter_input(
 
 def _extract_mcp_fields(result: object) -> tuple[object, bool, object, str]:
     if isinstance(result, str):
-        return None, False, None, result
+        return None, False, _MISSING, result
     if isinstance(result, (list, tuple)):
-        return None, False, None, _extract_text(result)
-    read: Callable[[str], object] = (
-        result.get
-        if isinstance(result, Mapping)
-        else lambda name: getattr(result, name, None)
-    )
-    structured = _first_non_none(read, "structuredContent", "structured_content")
-    is_error = read("isError") is True or read("is_error") is True
-    output_schema = _first_non_none(read, "outputSchema", "output_schema")
-    text = _extract_text(read("content"))
-    if not text:
-        raw_text = read("text")
-        if isinstance(raw_text, str):
-            text = raw_text
-    return structured, is_error, output_schema, text
+        return None, False, _MISSING, _extract_text(result)
 
+    def read(name: str, default: object = _MISSING) -> object:
+        # SDKs use None for unset optional attributes. An explicit JSON null
+        # in a mapping must survive until the field is validated.
+        if isinstance(result, Mapping):
+            return result.get(name, default)
+        value = getattr(result, name, None)
+        return default if value is None else value
 
-def _first_non_none(read: Callable[[str], object], primary: str, fallback: str) -> object:
-    value = read(primary)
-    return value if value is not None else read(fallback)
+    structured = read("structuredContent", read("structured_content", None))
+    flags = (read("isError", False), read("is_error", False))
+    if not all(isinstance(flag, bool) for flag in flags):
+        raise SchemaInvalidError("MCP isError must be a boolean")
+    output_schema = read("outputSchema", read("output_schema"))
+    text = read("text")
+    if text is _MISSING:
+        text = _extract_text(read("content"))
+    if not isinstance(text, str):
+        raise SchemaInvalidError("MCP text must be a string")
+    return structured, any(flags), output_schema, text
 
 
 def _extract_text(blocks: object) -> str:
@@ -309,15 +310,11 @@ def _extract_text(blocks: object) -> str:
     return "\n".join(parts)
 
 
-def _reject_constant(value: str) -> None:
-    raise ValueError(f"non-finite constant {value}")
-
-
 def _json_document(text: str) -> object:
-    if not text.lstrip().startswith(("{", "[")):
-        return None
+    limits = Limits()
+    check_size(len(text), limits)
     try:
-        document: object = json.loads(text, parse_constant=_reject_constant)
-    except (ValueError, RecursionError):
-        return None
-    return document if isinstance(document, (dict, list)) else None
+        data = text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise SchemaInvalidError("MCP text must be valid UTF-8") from exc
+    return load_json(data, limits)

@@ -46,6 +46,13 @@ def test_list_templates_contains_all_built_ins() -> None:
     )
 
 
+def test_generated_schema_hint_points_to_repository_schema() -> None:
+    doc = json.loads(render_template("github-issue"))
+    assert doc["$schema"] == (
+        "https://raw.githubusercontent.com/sx4im/resultseal/master/schemas/contract.v1.json"
+    )
+
+
 @pytest.mark.parametrize(
     (
         "name",
@@ -257,6 +264,15 @@ def test_infer_contract_mcp_adapter_and_raw_mcp_shapes() -> None:
     assert result.decision is Decision.SEALED
 
 
+def test_infer_mcp_uses_flat_text_before_content_blocks() -> None:
+    sample = {
+        "kind": "mcp",
+        "text": '{"id": 1}',
+        "content": [{"type": "text", "text": '{"other": 2}'}],
+    }
+    assert json.loads(infer_contract([sample]))["required_fields"] == ["id"]
+
+
 def test_infer_contract_http_json_stdio_and_yaml_adapters() -> None:
     http_sample = {
         "kind": "http_json",
@@ -324,11 +340,16 @@ def test_infer_contract_inconsistent_tool_names_and_effect_claims() -> None:
     [
         None,
         "",
+        " \n",
         {},
         [],
         {"isError": True, "structuredContent": {"id": 1}},
         {"kind": "mcp", "isError": True, "text": "boom"},
         {"isError": "yes", "structuredContent": {"id": 1}},
+        {"isError": None, "structuredContent": {"id": 1}},
+        {"outputSchema": {"required": ["id"]}, "structuredContent": {"name": "Ada"}},
+        {"outputSchema": {"required": "id"}, "structuredContent": {"id": 1}},
+        {"kind": "mcp", "text": "", "content": [{"type": "text", "text": "secondary"}]},
         {"content": []},
         {"content": [{"type": "text", "text": "{}"}]},
         {"content": [{"type": "text", "text": "[]"}]},
@@ -342,11 +363,13 @@ def test_infer_contract_inconsistent_tool_names_and_effect_claims() -> None:
         {"status_code": 200, "body": ""},
         {"status_code": 200, "body": "{}"},
         {"status_code": 200, "body": "{malformed"},
+        {"status_code": 200, "body": {"id": 1}, "target_ref": "a", "response_target": "b"},
         {"kind": "json", "body": {}},
         {"kind": "json", "body": "{malformed"},
         {"kind": "stdio", "exit_code": 1, "stdout": '{"ok": true}'},
         {"kind": "stdio", "exit_code": False, "stdout": "ok"},
         {"kind": "stdio", "exit_code": 0, "stdout": ""},
+        {"kind": "stdio", "exit_code": 0, "stdout": 42},
         {"kind": "stdio", "exit_code": 0, "output_format": "json", "stdout": "{bad"},
         {"kind": "claim_only", "claim": "all done"},
     ],
@@ -408,7 +431,12 @@ def test_default_contract_path_blocks_symlink_escape(tmp_path: Path) -> None:
     outside.mkdir()
     root = tmp_path / "project"
     (root / ".resultseal").mkdir(parents=True)
-    (root / ".resultseal" / "contracts").symlink_to(outside)
+    try:
+        (root / ".resultseal" / "contracts").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows requires Developer Mode or permission to create symlinks")
+        raise
 
     with pytest.raises(PathEscapeError) as exc_info:
         default_contract_path("mcp__github__get_issue", root=root)
