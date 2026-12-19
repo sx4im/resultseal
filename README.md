@@ -284,6 +284,7 @@ optional packages named in the example's docstring.
 | CrewAI | [`crewai_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/crewai_tool_guard.py) | `crewai.tools.tool` |
 | Pydantic-AI | [`pydantic_ai_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/pydantic_ai_guard.py) | `@agent.tool_plain`, run offline with `TestModel` |
 | smolagents | [`smolagents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/smolagents_tool_guard.py) | `@tool` |
+| OpenAI Agents SDK | [`openai_agents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/openai_agents_tool_guard.py) | `@function_tool(failure_error_function=...)` |
 | AutoGen | [`autogen_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/autogen_tool_guard.py) | `AssistantAgent` tools, run offline with `ReplayChatCompletionClient` |
 
 All of them follow the same pattern:

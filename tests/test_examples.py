@@ -178,3 +178,38 @@ def test_smolagents_example_docstring_documents_installation() -> None:
     doc = (EXAMPLES / "smolagents_tool_guard.py").read_text(encoding="utf-8")
     assert "Install ``smolagents``" in doc
     assert "from smolagents import tool" in doc
+
+
+def test_openai_agents_example_blocks_empty_and_seals_valid_result() -> None:
+    """The framework-free OpenAI Agents guard blocks empty results and seals valid ones."""
+    namespace = runpy.run_path(EXAMPLES / "openai_agents_tool_guard.py")
+    with pytest.raises(
+        namespace["BlockedObservation"],
+        match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL",
+    ):
+        namespace["guard_search_result"]([])
+
+    verified = namespace["guard_search_result"]({"customer_id": "42", "name": "Ada"})
+    assert verified == {"customer_id": "42", "name": "Ada"}
+
+
+def test_openai_agents_example_failure_error_is_safe() -> None:
+    """The SDK callback forwards ResultSeal reasons and hides other exceptions."""
+    namespace = runpy.run_path(EXAMPLES / "openai_agents_tool_guard.py")
+    blocked = namespace["BlockedObservation"]
+    blocked_result = namespace["guard_search_result"]
+
+    with pytest.raises(blocked, match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL") as exc_info:
+        blocked_result([])
+
+    assert namespace["tool_failure_error"](None, exc_info.value) == str(exc_info.value)
+    assert namespace["tool_failure_error"](None, RuntimeError("internal")) == (
+        "An error occurred while running the tool."
+    )
+
+
+def test_openai_agents_example_docstring_documents_installation() -> None:
+    """The example documents the optional OpenAI Agents SDK dependency."""
+    doc = (EXAMPLES / "openai_agents_tool_guard.py").read_text(encoding="utf-8")
+    assert "pip install openai-agents" in doc
+    assert "failure_error_function" in doc
