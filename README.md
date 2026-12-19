@@ -256,7 +256,7 @@ MATCH: complete-fresh-result -> sealed/sealed
 MATCH: dynamodb-empty-query -> partial/blocked
 ...
 MATCH: unsafe-input -> rejected (UNSAFE_INPUT)
-20 fixtures: 20 matched, 0 mismatched
+22 fixtures: 22 matched, 0 mismatched
 ```
 
 | Exit code | `check` | `replay` | `validate` | `init` |
@@ -382,7 +382,7 @@ rules are in [PROMOTION_RULES.md](https://github.com/sx4im/resultseal/blob/maste
 
 ## Fixtures from real backends
 
-[`fixtures/`](https://github.com/sx4im/resultseal/tree/master/fixtures/) holds 20 self-contained cases. Each one includes the
+[`fixtures/`](https://github.com/sx4im/resultseal/tree/master/fixtures/) holds 22 self-contained cases. Each one includes the
 input, the contract and the expected outcome. Every CI run replays all of
 them. They cover the core semantics and the response shapes that real
 backends produce when nothing matched: SQL empty result sets, Redis `nil`,

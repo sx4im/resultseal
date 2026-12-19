@@ -1,0 +1,28 @@
+fixture_version: 1
+name: kubectl-no-resources
+claim_type: found
+contract:
+  schema_version: "1"
+  claim_type: found
+  required_fields: []
+  freshness:
+    mode: not_required
+  min_source_version: null
+  source_ref: k8s://default/pods
+  target_ref: pods:app=api
+  not_found_sentinel: null
+  effect_evidence_required: false
+input:
+  kind: stdio
+  exit_code: 0
+  command: kubectl get pods -l app=api
+  stdout: ""
+  stderr: "No resources found in default namespace.\n"
+  source_ref: k8s://default/pods
+  target_ref: pods:app=api
+  tool_name: kubectl_get_pods
+expected:
+  truth_state: empty
+  decision: blocked
+  reason_codes:
+    - EMPTY_WITHOUT_NOT_FOUND_SENTINEL
