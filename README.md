@@ -135,6 +135,11 @@ origin or infer the intended customer from a payload. For cached responses,
 pass the original `observed_at` or `source_version`. Omitting `observed_at`
 uses the evaluation clock.
 
+Run [the freshness example](https://github.com/sx4im/resultseal/blob/master/examples/freshness_window.py)
+with `python examples/freshness_window.py` from a checkout. It holds the
+clock fixed so you can see why a record exactly 60 seconds old passes a
+60-second limit while an older record or a future timestamp fails.
+
 ## Guard tools and MCP responses
 
 `@seal_tool` wraps a synchronous or asynchronous Python function. For MCP
@@ -228,6 +233,7 @@ its docstring and run the file with Python.
 | LangChain | [`langchain_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/langchain_tool_guard.py) | `@tool` |
 | LangGraph | [`langgraph_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/langgraph_tool_guard.py) | `ToolNode` inside a `StateGraph` |
 | LlamaIndex | [`llamaindex_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/llamaindex_tool_guard.py) | `FunctionTool` |
+| OpenAI Agents SDK | [`openai_agents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/openai_agents_tool_guard.py) | `@function_tool` with a custom `failure_error_function` |
 | CrewAI | [`crewai_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/crewai_tool_guard.py) | `crewai.tools.tool` |
 | Pydantic-AI | [`pydantic_ai_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/pydantic_ai_guard.py) | `@agent.tool_plain`, run offline with `TestModel` |
 | smolagents | [`smolagents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/smolagents_tool_guard.py) | `@tool` |

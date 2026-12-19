@@ -1,0 +1,63 @@
+"""Guard an OpenAI Agents SDK function tool before its result reaches the model.
+
+Install with ``pip install openai-agents``, then run
+``python examples/openai_agents_tool_guard.py``. This calls the tool directly,
+without an API key or model. For an empty lookup the model would see
+``observation blocked as empty: EMPTY_WITHOUT_NOT_FOUND_SENTINEL``. Other
+exceptions produce a generic message that omits internal details.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import resultseal
+from resultseal import BlockedObservation
+
+CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.json"))
+
+
+def guard_search_result(result: object) -> object:
+    """Return a customer record only if it passes the lookup contract."""
+    return resultseal.seal(
+        {
+            "kind": "json",
+            "source_ref": "mcp://crm-server",
+            "target_ref": "customer:42",
+            "tool_name": "get_customer_42",
+            "body": result,
+        },
+        CONTRACT,
+    )
+
+
+def tool_error(_context: object, error: Exception) -> str:
+    """Expose only the decision and reason codes from a blocked observation."""
+    if isinstance(error, BlockedObservation):
+        return str(error)
+    return "An error occurred while running the tool."
+
+
+def build_tool():
+    """Build the tool without requiring the SDK to import the guard."""
+    from agents import function_tool
+
+    @function_tool(failure_error_function=tool_error)
+    def get_customer_42() -> object:
+        """Look up customer 42 in the CRM."""
+        database_result: list[object] = []
+        return guard_search_result(database_result)
+
+    return get_customer_42
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    from agents.tool_context import ToolContext
+
+    tool = build_tool()
+    context = ToolContext(
+        context=None, tool_name=tool.name, tool_call_id="call_1", tool_arguments="{}"
+    )
+    print(asyncio.run(tool.on_invoke_tool(context, context.tool_arguments)))
