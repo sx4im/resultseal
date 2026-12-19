@@ -18,9 +18,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,7 +31,8 @@ if TYPE_CHECKING:
 
 CONTRACT_DIR = Path(".resultseal") / "contracts"
 CONTRACT_SUFFIXES = (".json", ".yaml", ".yml")
-UV_REQUIREMENT = "resultseal>=0.4,<1"
+MIN_MINOR = 5
+PACKAGE_REQUIREMENT = f"resultseal>=0.{MIN_MINOR},<1"
 
 
 def find_contract(event: dict[str, object]) -> Path | None:
@@ -52,12 +55,11 @@ def load_hook_contract(path: Path, tool_name: str) -> Contract:
     """Allow hook contracts to use the tool name for a missing source or target."""
     from resultseal.contracts import load_contract_data
     from resultseal.limits import Limits
-    from resultseal.safeio import load_json, load_yaml
+    from resultseal.safeio import load_json, load_yaml, read_bounded
 
     limits = Limits()
     loader = load_json if path.suffix == ".json" else load_yaml
-    with path.open("rb") as handle:
-        doc = loader(handle.read(limits.max_file_bytes + 1), limits)
+    doc = loader(read_bounded(path, limits), limits)
     if isinstance(doc, dict):
         doc.setdefault("source_ref", tool_name)
         doc.setdefault("target_ref", tool_name)
@@ -68,7 +70,7 @@ def block(reason: str) -> None:
     print(json.dumps({"decision": "block", "reason": reason}))
 
 
-def _canonical_json(payload: dict[str, object]) -> str:
+def _canonical_json(payload: Mapping[str, object]) -> str:
     return json.dumps(
         payload,
         sort_keys=True,
@@ -78,7 +80,7 @@ def _canonical_json(payload: dict[str, object]) -> str:
     )
 
 
-def _emit_stderr_json(payload: dict[str, object]) -> None:
+def _emit_stderr_json(payload: Mapping[str, object]) -> None:
     """Write one compact single-line canonical JSON event to stderr."""
     sys.stderr.write(_canonical_json(payload) + "\n")
 
@@ -125,13 +127,20 @@ def _runner() -> list[str] | None:
         return [interpreter, __file__]
     uv = shutil.which("uv")
     if uv is not None:
-        return [uv, "run", "--quiet", "--no-project", "--with", UV_REQUIREMENT, "python", __file__]
+        return [
+            uv,
+            "run",
+            "--quiet",
+            "--no-project",
+            "--with",
+            PACKAGE_REQUIREMENT,
+            "python",
+            __file__,
+        ]
     return None
 
 
-def _delegate(
-    command: list[str], stdin_text: str, tool_name: str, contract_name: str
-) -> None:
+def _delegate(command: list[str], stdin_text: str, tool_name: str, contract_name: str) -> None:
     try:
         completed = subprocess.run(
             command,
@@ -201,6 +210,26 @@ def main(stdin_text: str) -> int:
         )
         return 0
 
+    # An older helper can silently accept malformed MCP error flags.
+    version = re.fullmatch(r"0\.(\d+)\.\d+", resultseal.__version__)
+    if version is None or int(version[1]) < MIN_MINOR:
+        message = (
+            f"ResultSeal {resultseal.__version__} is incompatible with this hook. "
+            f'Run python3 -m pip install --upgrade "{PACKAGE_REQUIREMENT}" '
+            "in the host environment before using this result."
+        )
+        block(message)
+        _emit_stderr_json(
+            build_error_event(
+                tool_name=tool_name,
+                contract=contract_path.name,
+                error_code="HOOK_PACKAGE_INCOMPATIBLE",
+                message=message,
+                resultseal_version=resultseal.__version__,
+            )
+        )
+        return 0
+
     try:
         contract = load_hook_contract(contract_path, tool_name)
         call_id = event.get("tool_use_id")
@@ -215,17 +244,16 @@ def main(stdin_text: str) -> int:
             f"ResultSeal could not evaluate {tool_name} against "
             f"{contract_path}: {exc}. Do not treat this tool result as verified."
         )
-        error_code = (
-            exc.code if isinstance(exc, resultseal.ResultSealError) else "HOOK_IO_ERROR"
+        error_code = exc.code if isinstance(exc, resultseal.ResultSealError) else "HOOK_IO_ERROR"
+        _emit_stderr_json(
+            build_error_event(
+                tool_name=tool_name,
+                error_code=error_code,
+                message=str(exc),
+                contract=contract_path.name,
+                resultseal_version=resultseal.__version__,
+            )
         )
-        err_event = build_error_event(
-            tool_name=tool_name,
-            error_code=error_code,
-            message=str(exc),
-            contract=contract_path.name,
-            resultseal_version=resultseal.__version__,
-        )
-        sys.stderr.write(render_json(err_event) + "\n")
         return 0
 
     if not result.sealed:

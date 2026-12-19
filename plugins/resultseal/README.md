@@ -19,19 +19,19 @@ start your agent from that environment.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install 'resultseal>=0.4,<1'
+python3 -m pip install --upgrade 'resultseal>=0.5,<1'
 ```
 
 When testing a checkout, use `python3 -m pip install -e .` at the repository
-root to run the same code as the checkout. The hook uses the installed
-package's `check_mcp_result` implementation, so an older package can give
-different results.
+root to run the same code as the checkout. The 0.5 plugin requires a 0.5 or newer
+0.x release of the Python package. If it finds 0.4.0 it blocks guarded calls
+with an upgrade instruction. Restart the host after updating the package.
 
 If `python3` cannot import the package, the hook looks for a `resultseal`
 command on `PATH` with a direct Python interpreter path in its first line.
 This includes typical `pipx` and `uv tool` installations. Otherwise, if
 [uv](https://docs.astral.sh/uv/) is on `PATH`, the hook runs
-`uv run --with 'resultseal>=0.4,<1'`, which can download packages from
+`uv run --with 'resultseal>=0.5,<1'`, which can download packages from
 PyPI. Install the package in the hook's Python environment for offline use.
 
 ### Claude Code

@@ -77,7 +77,9 @@ To try a playground change locally, run
 - **Frameworks** — Follow [the examples](examples/). Use `resultseal.seal`,
   import the optional framework inside a factory and test the guard in
   `tests/test_examples.py`. Try the integration with the framework installed
-  and report the version and result.
+  and report the version and result. The [framework workflow](.github/workflows/examples.yml)
+  runs each example with its own dependencies on Python 3.12. Include a
+  new framework there if its example can run without a model or API key.
 - **Adapters** — Preserve source and target information. Read the
   [adapter reference](docs/specs/ADAPTERS.md) before changing an input shape.
 - **Hooks** — Follow the [plugin guide](plugins/resultseal/README.md). Cover

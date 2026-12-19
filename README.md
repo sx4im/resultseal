@@ -31,7 +31,7 @@ with one runtime dependency, PyYAML.
 ## Quickstart
 
 ```bash
-python -m pip install resultseal
+python -m pip install --upgrade resultseal
 ```
 
 Run this example in any directory. The contract says a customer lookup needs
@@ -211,9 +211,17 @@ and [report formats](https://github.com/sx4im/resultseal/blob/master/docs/specs/
 
 ## Framework integrations
 
-Each example is a single file. The test suite checks its guard without the
-framework installed. To run the framework integration itself, install the
-optional packages named in the example's docstring.
+For a Python tool, put the guard between the backend call and the tool's
+return statement. Other runtimes can send one JSON observation on stdin to
+`resultseal check - --contract customer.json --format json`. Forward the
+original payload only if the process exits 0 and the output is a JSON
+record with `"decision": "sealed"`. Withhold the payload if the process
+fails, times out or returns unreadable output.
+
+The examples share [a customer contract](https://github.com/sx4im/resultseal/blob/master/examples/customer_contract.json).
+The test suite checks the guards without installing the frameworks. To run
+a full example from a checkout, install the optional packages named in
+its docstring and run the file with Python.
 
 | Framework | Example | Hook point |
 |---|---|---|

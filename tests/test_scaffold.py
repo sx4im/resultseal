@@ -431,7 +431,12 @@ def test_default_contract_path_blocks_symlink_escape(tmp_path: Path) -> None:
     outside.mkdir()
     root = tmp_path / "project"
     (root / ".resultseal").mkdir(parents=True)
-    (root / ".resultseal" / "contracts").symlink_to(outside)
+    try:
+        (root / ".resultseal" / "contracts").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows requires Developer Mode or permission to create symlinks")
+        raise
 
     with pytest.raises(PathEscapeError) as exc_info:
         default_contract_path("mcp__github__get_issue", root=root)

@@ -489,3 +489,36 @@ using the same six fractional digits that Python retains. A missing or
 malformed fixture document exits before rendering a CI report. Regression
 tests keep the distinction between that error and a completed suite with a
 mismatched expectation.
+
+## D46 — 2026-12-19 — Reuse the Stripe fixture in the playground
+
+The Stripe example from [#71](https://github.com/sx4im/resultseal/pull/71)
+uses the same response and required fields as the existing list fixture.
+The list has metadata but no customer ID or email. Its result is partial
+and blocked. Adding a browser entry leaves the fixture count unchanged.
+
+## D47 — 2026-12-19 — Require compatible MCP checks in the plugin
+
+With ResultSeal 0.4.0 installed, a guarded response containing a string
+`"false"` for `isError` and otherwise complete customer data passed the
+hook. The 0.5 plugin checks for a compatible 0.x package before processing
+guarded results and reports an upgrade instruction for 0.4.0. The uv
+fallback requests the same range. Projects without a matching contract
+retain their existing behavior.
+
+## D48 — 2026-12-19 — Keep the selected example and verdict in sync
+
+The playground uses a native picker for its twelve examples. A saved URL
+selects the same example on desktop and mobile. Reset restores both input
+documents. Editing either hides the old verdict until the inputs match
+the last evaluation or the user evaluates them again. The page follows
+the system color preference and needs no additional runtime dependency.
+
+## D49 — 2026-12-19 — Test installed integrations separately
+
+Run the seven example scripts in separate environments with their optional
+dependencies on pull requests that change the examples, public integration
+points, or package version. Each script must run successfully and report
+the expected reason for blocking an empty observation. Core tests still
+run without any framework, model service or credentials. Windows CI covers
+the packaged CLI and hook tests alongside the Linux Python matrix.

@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+import resultseal
 from resultseal.canonical import decision_fingerprint
 from resultseal.limits import Limits
 
@@ -174,45 +177,71 @@ def run_hook_without_resultseal(project: Path, bin_dir: Path) -> subprocess.Comp
     )
 
 
-def test_missing_package_is_fetched_with_uv(project: Path, tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    calls = tmp_path / "uv-calls"
-    uv = bin_dir / "uv"
-    uv.write_text(
-        f'#!/bin/sh\necho "$@" >> {calls}\necho "$RESULTSEAL_HOOK_DELEGATED" >> {calls}\n'
-        'echo \'{"decision": "block", "reason": "from uv"}\'\n',
-        encoding="utf-8",
-    )
-    uv.chmod(0o755)
-    completed = run_hook_without_resultseal(project, bin_dir)
-    assert completed.returncode == 0, completed.stderr
-    assert json.loads(completed.stdout)["reason"] == "from uv"
-    args, delegated = calls.read_text(encoding="utf-8").splitlines()
-    assert args.startswith("run --quiet --no-project --with resultseal>=0.4,<1 python ")
-    assert args.endswith(str(HOOK))
-    assert delegated == "1"
+def test_outdated_package_blocks_and_explains_the_upgrade(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(resultseal, "__version__", "0.4.0")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    event = {
+        "hook_event_name": "PostToolUse",
+        "cwd": str(project),
+        "tool_name": TOOL,
+        "tool_response": {"structuredContent": {"customer_id": "42", "name": "Ada"}},
+    }
+    assert runpy.run_path(str(HOOK))["main"](json.dumps(event)) == 0
+    captured = capsys.readouterr()
+    response = json.loads(captured.out)
+    assert response["decision"] == "block"
+    assert "resultseal>=0.5,<1" in response["reason"]
+    assert _parse_single_stderr_event(captured.err)["error_code"] == "HOOK_PACKAGE_INCOMPATIBLE"
 
 
 @pytest.fixture
-def failing_uv_bin(tmp_path: Path) -> Path:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text(
-        "#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
-        encoding="utf-8",
+def uv_runner(monkeypatch: pytest.MonkeyPatch, project: Path) -> Mock:
+    # Isolate the process boundary so neither a shell nor a uv install is needed.
+    monkeypatch.setitem(sys.modules, "resultseal", None)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.delenv("RESULTSEAL_HOOK_DELEGATED", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: "uv" if name == "uv" else None)
+    runner = Mock()
+    monkeypatch.setattr(subprocess, "run", runner)
+    return runner
+
+
+def run_delegated_hook(project: Path) -> str:
+    event = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "cwd": str(project),
+            "tool_name": TOOL,
+            "tool_response": [],
+        }
     )
-    uv.chmod(0o755)
-    return bin_dir
+    assert runpy.run_path(str(HOOK))["main"](event) == 0
+    return event
 
 
-def test_failed_uv_fetch_blocks_instead_of_passing(project: Path, failing_uv_bin: Path) -> None:
-    completed = run_hook_without_resultseal(project, failing_uv_bin)
-    assert completed.returncode == 0, completed.stderr
-    output = json.loads(completed.stdout)
-    assert output["decision"] == "block"
-    assert "Failed to fetch resultseal" in output["reason"]
+def test_missing_package_is_fetched_with_uv(
+    project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reply = json.dumps({"decision": "block", "reason": "from uv"})
+    uv_runner.return_value = subprocess.CompletedProcess([], 0, stdout=reply, stderr="")
+    event = run_delegated_hook(project)
+    assert capsys.readouterr().out == reply
+    uv_runner.assert_called_once()
+    args, kwargs = uv_runner.call_args
+    assert args[0] == [
+        "uv",
+        "run",
+        "--quiet",
+        "--no-project",
+        "--with",
+        "resultseal>=0.5,<1",
+        "python",
+        str(HOOK),
+    ]
+    assert kwargs["input"] == event
+    assert kwargs["env"]["RESULTSEAL_HOOK_DELEGATED"] == "1"
 
 
 def test_missing_package_without_uv_blocks(project: Path, tmp_path: Path) -> None:
@@ -366,12 +395,17 @@ def test_missing_package_emits_fallback_stderr_error_event(
 
 
 def test_failed_uv_delegation_emits_fallback_stderr_error_event(
-    project: Path, failing_uv_bin: Path
+    project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    completed = run_hook_without_resultseal(project, failing_uv_bin)
-    assert completed.returncode == 0
-    assert json.loads(completed.stdout)["decision"] == "block"
-    event = _parse_single_stderr_event(completed.stderr)
+    uv_runner.return_value = subprocess.CompletedProcess(
+        [], 2, stdout="", stderr="error: Failed to fetch resultseal"
+    )
+    run_delegated_hook(project)
+    captured = capsys.readouterr()
+    response = json.loads(captured.out)
+    assert response["decision"] == "block"
+    assert "Failed to fetch resultseal" in response["reason"]
+    event = _parse_single_stderr_event(captured.err)
     assert event["event_type"] == "resultseal.error"
     assert event["decision"] == "blocked"
     assert event["tool_name"] == TOOL

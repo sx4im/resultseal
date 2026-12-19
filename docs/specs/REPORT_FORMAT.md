@@ -6,7 +6,7 @@ Every evaluation produces a normalized decision record.
 
 ```json
 {
-  "resultseal_version": "0.4.0",
+  "resultseal_version": "0.5.0",
   "decision": "blocked",
   "truth_state": "empty",
   "claim_type": "not_found",
@@ -101,7 +101,7 @@ Use `CheckResult.event(contract_name=...)` or
   "event_type": "resultseal.decision",
   "observation_id": "obs_...",
   "reason_codes": ["EMPTY_WITHOUT_NOT_FOUND_SENTINEL"],
-  "resultseal_version": "0.4.0",
+  "resultseal_version": "0.5.0",
   "source_ref": "mcp://crm",
   "tool_call_id": "toolu_01",
   "tool_name": "mcp__crm__get_customer",

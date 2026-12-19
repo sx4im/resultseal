@@ -18,7 +18,7 @@
         "programmingLanguage": "Python",
         "runtimePlatform": "Python 3.11+",
         "license": "https://opensource.org/license/mit",
-        "version": "0.4.0",
+        "version": "0.5.0",
         "url": "https://sx4im.github.io/resultseal/"
       },
       {
@@ -93,38 +93,65 @@
 
   <main class="container">
     <section class="hero">
-      <h1>What does a tool result prove?</h1>
-      <p class="hero-sub">
-        An empty search can’t prove a customer is missing. Try a response below,
-        edit the contract, and see which claims ResultSeal allows.
-      </p>
+      <div>
+        <h1>What does a tool result prove?</h1>
+        <p class="hero-sub">
+          An empty search can’t prove a customer is missing. Edit a tool response
+          or its contract to see what your agent can report.
+        </p>
+      </div>
+      <button type="button" class="copy-btn install" data-copy-target="installCmd" aria-label="Copy pip install resultseal">
+        <code id="installCmd">pip install resultseal</code>
+        <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="5.5" y="5.5" width="9" height="9" rx="1.5" />
+          <path d="M3.5 10.5H3A1.5 1.5 0 0 1 1.5 9V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5" />
+        </svg>
+        <svg class="copy-icon-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="m2 8 4 4 8-8" />
+        </svg>
+        <span class="copy-label sr-only">Copy</span>
+      </button>
     </section>
 
     <section id="playground" class="workbench" aria-label="Interactive observation contract workbench">
-      <div class="presets" id="presets">
-        <span class="presets-label">Scenarios</span>
+      <div class="presets">
+        <label for="preset">Example</label>
+        <select id="preset"></select>
+        <button type="button" class="preset-btn" id="previousPreset" aria-label="Previous example" title="Previous example">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 3-5 5 5 5" /></svg>
+        </button>
+        <button type="button" class="preset-btn" id="nextPreset" aria-label="Next example" title="Next example">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+        <button type="button" class="preset-btn" id="resetPreset" aria-label="Reset example" title="Reset example">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3v4h4M2.5 7A5.5 5.5 0 1 1 4 12" /></svg>
+          <span>Reset</span>
+        </button>
       </div>
 
       <div class="editor-grid">
         <div class="card">
           <div class="card-header">
-            <span>Tool response (JSON)</span>
-            <span class="card-meta">input</span>
+            <label for="rawInput">Tool response</label>
+            <span class="card-meta">JSON</span>
           </div>
           <textarea id="rawInput" spellcheck="false" aria-label="Raw tool observation as JSON"></textarea>
         </div>
         <div class="card">
           <div class="card-header">
-            <span>Contract (JSON)</span>
-            <span class="card-meta">contract</span>
+            <label for="contractInput">Contract</label>
+            <span class="card-meta">JSON</span>
           </div>
           <textarea id="contractInput" spellcheck="false" aria-label="Observation contract as JSON"></textarea>
         </div>
       </div>
 
       <div class="action-bar">
-        <button id="evaluateBtn" type="button" class="btn-run" onclick="evaluateContract()">Evaluate contract</button>
-        <p class="action-note">Your input stays in this browser. Use the Python CLI for YAML and fingerprints.</p>
+        <button id="evaluateBtn" type="button" class="btn-run">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 2v12l10-6z" /></svg>
+          Evaluate contract
+        </button>
+        <p class="action-note">Runs in your browser. Your input stays on this device.</p>
       </div>
 
       <div id="verdictBox" class="verdict-box" role="status" aria-live="polite">
@@ -139,7 +166,7 @@
             <line x1="12.5" y1="7.5" x2="7.5" y2="12.5" />
           </svg>
           <div id="verdictTitle" class="verdict-title"></div>
-          <span id="verdictStale" class="verdict-stale" hidden>Stale — click Evaluate</span>
+          <span id="verdictStale" class="verdict-stale" hidden>Inputs changed. Evaluate the contract again.</span>
         </div>
         <div id="verdictDesc" class="verdict-desc"></div>
         <div id="verdictDetails" class="verdict-details"></div>
@@ -336,7 +363,7 @@ JSON
                 </button>
               </div>
               <pre><code id="code-hook-install"># Use Python 3.11+ in an active virtual environment
-python3 -m pip install resultseal
+python3 -m pip install --upgrade resultseal
 
 # Claude Code
 claude plugin marketplace add sx4im/resultseal
@@ -414,19 +441,19 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Fixture"><code>sql-empty-query.yaml</code></td>
                 <td data-label="Backend / Scenario">SQL query returning <code>[]</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">empty / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=empty_sql" class="preset-jump" data-preset="empty_sql">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=empty_sql" class="preset-jump" data-preset="empty_sql">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>redis-nil-response.yaml</code></td>
                 <td data-label="Backend / Scenario">Redis <code>GET</code> miss (<code>nil</code> / <code>null</code>)</td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">empty / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=redis_nil" class="preset-jump" data-preset="redis_nil">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=redis_nil" class="preset-jump" data-preset="redis_nil">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>dynamodb-empty-query.yaml</code></td>
                 <td data-label="Backend / Scenario">DynamoDB <code>Query</code> with <code>Items: []</code>, <code>Count: 0</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=dynamodb_empty" class="preset-jump" data-preset="dynamodb_empty">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=dynamodb_empty" class="preset-jump" data-preset="dynamodb_empty">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>elasticsearch-zero-hits.yaml</code></td>
@@ -438,13 +465,13 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Fixture"><code>graphql-error-200.yaml</code></td>
                 <td data-label="Backend / Scenario">GraphQL HTTP 200 with <code>data: null</code> and <code>errors</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=graphql_error_200" class="preset-jump" data-preset="graphql_error_200">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=graphql_error_200" class="preset-jump" data-preset="graphql_error_200">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>slack-ok-false-200.yaml</code></td>
                 <td data-label="Backend / Scenario">Slack Web API HTTP 200 with <code>ok: false</code> and <code>error</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=slack_ok_false" class="preset-jump" data-preset="slack_ok_false">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=slack_ok_false" class="preset-jump" data-preset="slack_ok_false">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>kubectl-no-resources.yaml</code></td>
@@ -456,25 +483,25 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Fixture"><code>stripe-empty-list.yaml</code></td>
                 <td data-label="Backend / Scenario">Stripe list HTTP 200 with <code>object: list</code> and <code>data: []</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=stripe_empty_list" class="preset-jump" data-preset="stripe_empty_list">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=stripe_empty_list" class="preset-jump" data-preset="stripe_empty_list">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>http-404-structured-error.yaml</code></td>
                 <td data-label="Backend / Scenario">HTTP 404 with JSON error body (<code>TRANSPORT_FAILED</code>)</td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">unknown / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=http_404" class="preset-jump" data-preset="http_404">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=http_404" class="preset-jump" data-preset="http_404">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>empty-result.yaml</code></td>
                 <td data-label="Backend / Scenario">HTTP 200 empty body on <code>not_found</code> claim</td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">empty / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=http_empty" class="preset-jump" data-preset="http_empty">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=http_empty" class="preset-jump" data-preset="http_empty">Try example</a></td>
               </tr>
               <tr data-outcome="sealed">
                 <td data-label="Fixture"><code>explicit-not-found.yaml</code></td>
                 <td data-label="Backend / Scenario">Explicit <code>not_found_sentinel</code> with matching source/target</td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-sealed">not_found / sealed</span></td>
-                <td data-label="Playground"><a href="?preset=sentinel_found" class="preset-jump" data-preset="sentinel_found">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=sentinel_found" class="preset-jump" data-preset="sentinel_found">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>partial-response.yaml</code></td>
@@ -486,7 +513,7 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Fixture"><code>stale-response.yaml</code></td>
                 <td data-label="Backend / Scenario">Cached revision older than <code>min_source_version</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">stale / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=stale_revision" class="preset-jump" data-preset="stale_revision">Try preset</a></td>
+                <td data-label="Playground"><a href="?preset=stale_revision" class="preset-jump" data-preset="stale_revision">Try example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>wrong-target.yaml</code></td>
@@ -510,7 +537,7 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Fixture"><code>complete-fresh-result.yaml</code></td>
                 <td data-label="Backend / Scenario">Complete payload meeting required fields and freshness</td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-sealed">sealed / sealed</span></td>
-                <td data-label="Playground"><a href="?preset=valid_mcp" class="preset-jump" data-preset="valid_mcp">MCP sealed preset</a></td>
+                <td data-label="Playground"><a href="?preset=valid_mcp" class="preset-jump" data-preset="valid_mcp">Sealed MCP example</a></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>malformed-json.yaml</code></td>
@@ -615,7 +642,7 @@ codex plugin add resultseal@resultseal</code></pre>
   <footer class="site-footer">
     <div class="container footer-inner">
       <p class="footer-copy">
-        This page runs a JavaScript port checked against Python on JSON-compatible fixtures and every preset.
+        This page runs a JavaScript port checked against Python on JSON-compatible fixtures and every example.
         Python also handles YAML and generates SHA-256 fingerprinted decision records.
       </p>
       <div class="footer-links">
@@ -701,19 +728,13 @@ codex plugin add resultseal@resultseal</code></pre>
       );
     }
 
-    function loadPreset(key, button, updateUrl) {
-      document.querySelectorAll(".preset-btn").forEach((b) => {
-        b.classList.remove("active");
-        b.setAttribute("aria-pressed", "false");
-      });
-      button.classList.add("active");
-      button.setAttribute("aria-pressed", "true");
-      // Reveal a deep-linked scenario in the mobile strip without moving the page.
-      const bar = presetBar.getBoundingClientRect();
-      const selected = button.getBoundingClientRect();
-      if (selected.left < bar.left || selected.right > bar.right) {
-        presetBar.scrollLeft += selected.left - bar.left - (bar.width - selected.width) / 2;
-      }
+    const presetSelect = document.getElementById("preset");
+    for (const [key, preset] of Object.entries(PRESETS)) {
+      presetSelect.add(new Option(preset.label, key));
+    }
+
+    function loadPreset(key, updateUrl = true) {
+      presetSelect.value = key;
       const preset = PRESETS[key];
       rawInputEl.value = JSON.stringify(preset.raw, null, 2);
       contractInputEl.value = JSON.stringify(preset.contract, null, 2);
@@ -722,6 +743,7 @@ codex plugin add resultseal@resultseal</code></pre>
         try {
           const url = new URL(window.location.href);
           url.searchParams.set("preset", key);
+          url.hash = "";
           window.history.replaceState(null, "", url);
         } catch (_err) {
           // Ignore non-HTTP origins such as file:// previews.
@@ -732,32 +754,25 @@ codex plugin add resultseal@resultseal</code></pre>
     rawInputEl.addEventListener("input", syncStaleState);
     contractInputEl.addEventListener("input", syncStaleState);
 
-    const presetBar = document.getElementById("presets");
-    const presetButtons = {};
-    Object.entries(PRESETS).forEach(([key, preset]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "preset-btn";
-      button.dataset.preset = key;
-      button.setAttribute("aria-pressed", "false");
-
-      const labelSpan = document.createElement("span");
-      labelSpan.textContent = preset.label;
-      const stateSpan = document.createElement("span");
-      stateSpan.className = "preset-state";
-      stateSpan.textContent = preset.expect === "sealed" ? "(Sealed)" : "(Blocked)";
-      button.append(labelSpan, stateSpan);
-
-      button.addEventListener("click", () => loadPreset(key, button, true));
-      presetBar.appendChild(button);
-      presetButtons[key] = button;
+    document.getElementById("evaluateBtn").addEventListener("click", () => {
+      evaluateContract();
+      verdictBoxEl.scrollIntoView({ block: "nearest" });
     });
 
+    function stepPreset(offset) {
+      const count = presetSelect.length;
+      const index = (presetSelect.selectedIndex + offset + count) % count;
+      loadPreset(presetSelect.options[index].value);
+    }
+
+    presetSelect.addEventListener("change", () => loadPreset(presetSelect.value));
+    document.getElementById("previousPreset").addEventListener("click", () => stepPreset(-1));
+    document.getElementById("nextPreset").addEventListener("click", () => stepPreset(1));
+    document.getElementById("resetPreset").addEventListener("click", () => loadPreset(presetSelect.value));
+
     const requestedPreset = new URLSearchParams(window.location.search).get("preset");
-    const initialKey = requestedPreset && Object.prototype.hasOwnProperty.call(PRESETS, requestedPreset)
-      ? requestedPreset
-      : "empty_sql";
-    loadPreset(initialKey, presetButtons[initialKey], false);
+    const initialKey = Object.hasOwn(PRESETS, requestedPreset) ? requestedPreset : "empty_sql";
+    loadPreset(initialKey, false);
 
     // Mobile navigation drawer
     const navToggle = document.getElementById("navToggle");
@@ -889,9 +904,10 @@ codex plugin add resultseal@resultseal</code></pre>
     document.querySelectorAll("#fixtures .preset-jump").forEach((link) => {
       link.addEventListener("click", (event) => {
         const key = link.dataset.preset;
-        if (!key || !presetButtons[key]) return;
+        if (!Object.hasOwn(PRESETS, key)) return;
         event.preventDefault();
-        loadPreset(key, presetButtons[key], true);
+        loadPreset(key);
+        presetSelect.focus({ preventScroll: true });
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         document.getElementById("playground").scrollIntoView({
           behavior: reduced ? "auto" : "smooth",

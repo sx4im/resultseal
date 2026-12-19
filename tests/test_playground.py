@@ -315,7 +315,7 @@ def test_playground_stale_verdict_wiring() -> None:
     css = (docs / "styles.css").read_text(encoding="utf-8")
     for token in (
         'id="verdictStale"',
-        "Stale — click Evaluate",
+        "Inputs changed. Evaluate the contract again.",
         "isVerdictStale",
         'addEventListener("input"',
     ):

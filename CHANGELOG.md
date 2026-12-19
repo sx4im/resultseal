@@ -1,11 +1,26 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] — 2026-12-19
+
+### Upgrading from 0.4.0
+
+Install the package and update the plugin together. Use
+`python -m pip install --upgrade resultseal` in the Python environment that
+runs your tools. The plugin blocks guarded calls on an incompatible package.
+For existing contracts, replay your examples before rollout. Ambiguous inputs
+that previously passed can now be blocked or rejected. Version 1 contracts,
+the CLI exit codes and the single runtime dependency remain in place.
 
 ### Added
 
 - Replay cases for empty kubectl output and a Stripe list with no customers
   ([#64](https://github.com/sx4im/resultseal/pull/64), [#65](https://github.com/sx4im/resultseal/pull/65)).
+- A [Stripe playground example](https://sx4im.github.io/resultseal/?preset=stripe_empty_list)
+  shows why an HTTP 200 list response can lack the requested customer fields
+  ([#71](https://github.com/sx4im/resultseal/pull/71)).
+- The playground offers a native example picker, reset controls,
+  and light and dark themes. Editing an input hides the previous verdict
+  until you run the check again.
 - The MCP adapter reads text blocks in standard content arrays
   ([#66](https://github.com/sx4im/resultseal/pull/66)).
 - Self-contained quickstarts, a field-by-field contract reference and a
@@ -23,9 +38,8 @@
   unexpected preparation success as a mismatch and continue the suite.
 - Honor redaction for Markdown identifiers and JSON rejection output. Keep
   JUnit reports valid when names contain XML-incompatible characters.
-- Align browser validation with the Python checks for ambiguous inputs and
-  reveal the selected preset on mobile. Generated contracts point to the
-  schema in the public repository.
+- Align browser validation with the Python checks for ambiguous inputs.
+  Generated contracts point to the schema in the public repository.
 - Exclude local tool caches from the source distribution.
 
 ## [0.4.0] — 2026-12-06
