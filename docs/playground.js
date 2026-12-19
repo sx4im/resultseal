@@ -620,6 +620,31 @@ const PRESETS = {
       target_ref: "customer:42",
     },
   },
+  stripe_empty_list: {
+    label: "Stripe empty customer list",
+    expect: "blocked",
+    raw: {
+      kind: "http_json",
+      status_code: 200,
+      source_ref: "stripe://v1/customers",
+      target_ref: "customer:ada@example.com",
+      tool_name: "stripe_list_customers",
+      body: {
+        object: "list",
+        data: [],
+        has_more: false,
+        url: "/v1/customers",
+      },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "found",
+      required_fields: ["id", "email"],
+      freshness: { mode: "not_required" },
+      source_ref: "stripe://v1/customers",
+      target_ref: "customer:ada@example.com",
+    },
+  },
   redis_nil: {
     label: "Redis GET nil miss",
     expect: "blocked",
