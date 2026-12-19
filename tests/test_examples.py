@@ -38,7 +38,7 @@ def test_http_empty_example_hashes_its_body() -> None:
 
 def test_freshness_window_example_boundaries() -> None:
     """The runnable example seals at 60 seconds and blocks older/future observations."""
-    namespace = runpy.run_path(EXAMPLES / "freshness_window.py")
+    namespace = runpy.run_path(str(EXAMPLES / "freshness_window.py"))
     outcomes = namespace["OUTCOMES"]
 
     exactly_60 = outcomes["exactly 60 seconds old"]
