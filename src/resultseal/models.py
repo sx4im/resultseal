@@ -12,6 +12,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
+from math import isfinite
 from types import MappingProxyType
 from typing import TypeVar
 
@@ -81,28 +82,25 @@ def _check_str(
     name: str,
     *,
     max_len: int,
-    allow_empty: bool = False,
     error: type[ResultSealError] = SchemaInvalidError,
-) -> str:
+) -> None:
     if not isinstance(value, str):
         raise error(f"field {name!r} must be a string")
-    if not value and not allow_empty:
+    if not value:
         raise error(f"field {name!r} must be non-empty")
     if len(value) > max_len:
         raise error(f"field {name!r} exceeds {max_len} characters")
-    return value
 
 
 def _check_str_list(
     value: object, name: str, *, max_items: int, max_len: int
-) -> tuple[str, ...]:
+) -> None:
     if not isinstance(value, tuple) or any(not isinstance(v, str) for v in value):
         raise SchemaInvalidError(f"field {name!r} must be a tuple of strings")
     if len(value) > max_items:
         raise SchemaInvalidError(f"field {name!r} exceeds {max_items} items")
     for item in value:
         _check_str(item, f"{name}[]", max_len=max_len)
-    return value
 
 
 @dataclass(frozen=True)
@@ -121,9 +119,7 @@ class ObservationEnvelope:
     evidence_refs: tuple[str, ...] = ()
     reason_codes: tuple[str, ...] = ()
     source_version: str | None = None
-    metadata: Mapping[str, JsonScalar] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
+    metadata: Mapping[str, JsonScalar] = field(default_factory=dict)
     schema_version: str = SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -144,6 +140,8 @@ class ObservationEnvelope:
                 "content_hash must match sha256:<64 lowercase hex>"
             )
         _check_str_list(self.evidence_refs, "evidence_refs", max_items=64, max_len=2048)
+        if any(ref.isspace() for ref in self.evidence_refs):
+            raise SchemaInvalidError("evidence_refs must not contain blank references")
         _check_str_list(self.reason_codes, "reason_codes", max_items=64, max_len=64)
         for code in self.reason_codes:
             if not _REASON_CODE_RE.fullmatch(code):
@@ -157,8 +155,8 @@ class ObservationEnvelope:
         if self.source_version is not None:
             _check_str(self.source_version, "source_version", max_len=256)
         _check_metadata(self.metadata)
-        if not isinstance(self.metadata, MappingProxyType):
-            object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+        # A caller-provided proxy still reflects mutations of its backing dict.
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
 
     def to_dict(self) -> dict[str, JsonValue]:
         return {
@@ -186,7 +184,7 @@ class ObservationEnvelope:
             raise SchemaInvalidError(
                 "unknown envelope fields", detail=", ".join(sorted(unknown))
             )
-        missing = allowed - set(raw)
+        missing = allowed - {"metadata", "source_version"} - set(raw)
         if missing:
             raise SchemaInvalidError(
                 "missing envelope fields", detail=", ".join(sorted(missing))
@@ -217,10 +215,12 @@ def _check_metadata(metadata: Mapping[str, JsonScalar]) -> None:
     for key, value in metadata.items():
         if not isinstance(key, str):
             raise SchemaInvalidError("metadata keys must be strings")
-        if isinstance(value, dict | list):
+        if value is not None and not isinstance(value, (str, int, float)):
             raise SchemaInvalidError(
-                "metadata values must be scalars", detail=f"key {key!r}"
+                "metadata values must be JSON scalars", detail=f"key {key!r}"
             )
+        if isinstance(value, float) and not isfinite(value):
+            raise SchemaInvalidError("metadata numbers must be finite")
 
 
 def _as_str(
@@ -253,8 +253,6 @@ def _as_opt_str(
 
 def _as_str_list(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
     value = raw.get(key)
-    if value is None:
-        return ()
     if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
         raise SchemaInvalidError(f"field {key!r} must be an array of strings")
     return tuple(value)
@@ -277,12 +275,10 @@ def _as_enum(raw: Mapping[str, object], key: str, enum_cls: type[_EnumT]) -> _En
 
 
 def _as_metadata(raw: Mapping[str, object]) -> Mapping[str, JsonScalar]:
-    value = raw.get("metadata")
-    if value is None:
-        return MappingProxyType({})
+    value = raw.get("metadata", {})
     if not isinstance(value, dict):
         raise SchemaInvalidError("metadata must be an object")
-    return MappingProxyType(dict(value))
+    return value
 
 
 @dataclass(frozen=True)

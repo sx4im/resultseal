@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""PostToolUse hook: seal MCP tool results before Claude Code or Codex reads them.
+"""Check MCP tool results in a Claude Code or Codex PostToolUse hook.
 
 The hook reads the hook event JSON on stdin. A tool is guarded only when the
 project holds a contract named after it, for example
-``.resultseal/contracts/mcp__crm__get_customer.json``; every other tool call
+``.resultseal/contracts/mcp__crm__get_customer.json``. Every other tool call
 passes through untouched. A guarded result that does not seal is answered
 with ``{"decision": "block", "reason": ...}``, which both hosts show to the
 model in place of (Codex) or next to (Claude Code) the raw result.
 
-In hook mode the observation's ``source_ref`` and ``target_ref`` are taken
-from the contract, so identity checks cannot fail here; the hook enforces
-emptiness, ``isError``, required fields, freshness and effect evidence.
+The package checks the host's ``tool_response`` with the same MCP helper as
+Python clients. When the host supplies no observed source or target, the
+contract references only label the decision.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def find_contract(event: dict[str, object]) -> Path | None:
     tool_name = event.get("tool_name")
     if not isinstance(tool_name, str) or not tool_name.startswith("mcp__"):
         return None
-    if os.sep in tool_name or "/" in tool_name or tool_name.startswith("."):
+    if "/" in tool_name or "\\" in tool_name:
         return None
     project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
     if not isinstance(project, str) or not project:
@@ -49,92 +49,19 @@ def find_contract(event: dict[str, object]) -> Path | None:
 
 
 def load_hook_contract(path: Path, tool_name: str) -> Contract:
-    """Load the contract at *path*; a missing ``source_ref`` or ``target_ref`` is the tool name.
-
-    Both refs only label the decision in hook mode, so a contract written
-    just for the hook may omit them. The file is read with ResultSeal's own
-    bounded loaders, the same ones ``resultseal.load_contract`` uses.
-    """
+    """Allow hook contracts to use the tool name for a missing source or target."""
     from resultseal.contracts import load_contract_data
     from resultseal.limits import Limits
     from resultseal.safeio import load_json, load_yaml
 
     limits = Limits()
     loader = load_json if path.suffix == ".json" else load_yaml
-    doc = loader(path.read_bytes(), limits)
+    with path.open("rb") as handle:
+        doc = loader(handle.read(limits.max_file_bytes + 1), limits)
     if isinstance(doc, dict):
         doc.setdefault("source_ref", tool_name)
         doc.setdefault("target_ref", tool_name)
     return load_contract_data(doc, limits)
-
-
-def adapter_input(event: dict[str, object], source_ref: str, target_ref: str) -> dict[str, object]:
-    """Translate the host's MCP ``tool_response`` into a ResultSeal adapter input.
-
-    Codex sends the MCP call result object; Claude Code sends its content
-    blocks or a string. Text that holds a JSON object or array is checked as
-    that document through the ``json`` adapter.
-    """
-    response = event.get("tool_response")
-    identity: dict[str, object] = {
-        "source_ref": source_ref,
-        "target_ref": target_ref,
-        "tool_name": event["tool_name"],
-    }
-    if isinstance(event.get("tool_use_id"), str):
-        identity["tool_call_id"] = event["tool_use_id"]
-
-    structured: object = None
-    is_error = False
-    blocks: object = response
-    if isinstance(response, dict):
-        structured = response.get("structuredContent")
-        is_error = response.get("isError") is True
-        blocks = response.get("content")
-    if isinstance(blocks, str):
-        text = blocks
-    elif isinstance(blocks, list):
-        text = "\n".join(
-            block["text"]
-            for block in blocks
-            if isinstance(block, dict)
-            and block.get("type") == "text"
-            and isinstance(block.get("text"), str)
-        )
-    else:
-        text = ""
-
-    if is_error or structured is not None:
-        mcp: dict[str, object] = {"kind": "mcp", **identity, "isError": is_error}
-        if structured is not None:
-            mcp["structuredContent"] = structured
-        if text:
-            mcp["text"] = text
-        return mcp
-    document = _json_document(text)
-    if document is not None:
-        return {"kind": "json", **identity, "body": document}
-    return {"kind": "mcp", **identity, "isError": False, "text": text}
-
-
-def _reject_constant(value: str) -> None:
-    raise ValueError(f"non-finite constant {value}")
-
-
-def _json_document(text: str) -> object:
-    """The parsed object or array *text* holds, or None.
-
-    Parsed here rather than handed over as a string: a JSON string body is
-    bounded as one string (16 KiB) before parsing, while a parsed body is
-    bounded per string, depth and node count like any other input.
-    """
-    if not text.lstrip().startswith(("{", "[")):
-        return None
-    try:
-        document = json.loads(text, parse_constant=_reject_constant)
-    except (ValueError, RecursionError):
-        return None
-    return document if isinstance(document, (dict, list)) else None
 
 
 def block(reason: str) -> None:
@@ -192,11 +119,7 @@ def _cli_interpreter() -> str | None:
 
 
 def _runner() -> list[str] | None:
-    """A command that reruns this hook where ``resultseal`` is importable, or None.
-
-    An installed ``resultseal`` CLI wins. Otherwise ``uv`` fetches the newest
-    compatible release from PyPI into its cache on first use.
-    """
+    """Prefer the CLI's interpreter, then fall back to uv if available."""
     interpreter = _cli_interpreter()
     if interpreter is not None:
         return [interpreter, __file__]
@@ -280,8 +203,12 @@ def main(stdin_text: str) -> int:
 
     try:
         contract = load_hook_contract(contract_path, tool_name)
-        result = resultseal.check(
-            adapter_input(event, contract.source_ref, contract.target_ref), contract
+        call_id = event.get("tool_use_id")
+        result = resultseal.check_mcp_result(
+            event.get("tool_response"),
+            contract,
+            tool_name=tool_name,
+            tool_call_id=call_id if isinstance(call_id, str) else None,
         )
     except (resultseal.ResultSealError, OSError) as exc:
         block(
@@ -306,9 +233,8 @@ def main(stdin_text: str) -> int:
         block(
             f"ResultSeal blocked this {tool_name} result as "
             f"{result.truth_state.value} ({codes}) under {contract_path.name}. "
-            "It does not support a factual claim: do not report it as found, "
-            "absent or done. Retry, query differently, or tell the user the "
-            "result could not be verified."
+            "Do not report it as found, absent or done. Explain what remains "
+            "unverified and check for side effects before retrying."
         )
         sys.stderr.write(
             render_json(result.event(contract_name=contract_path.name)) + "\n"

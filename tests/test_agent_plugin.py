@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from resultseal.canonical import decision_fingerprint
+from resultseal.limits import Limits
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = REPO_ROOT / "plugins" / "resultseal"
@@ -104,6 +105,31 @@ def test_is_error_result_is_blocked(project: Path) -> None:
     assert "PROTOCOL_CONFLICT" in str(output["reason"])
 
 
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"text": ""}, "EMPTY_WITHOUT_NOT_FOUND_SENTINEL"),
+        ({"outputSchema": {"required": ["email"]}}, "MISSING_REQUIRED_FIELD"),
+        ({"isError": "true"}, "SCHEMA_INVALID"),
+        ({"source_ref": "mcp://other"}, "SOURCE_MISMATCH"),
+        ({"text": '{"customer_id":'}, "PARSE_FAILED"),
+    ],
+)
+def test_hook_preserves_mcp_checks(
+    project: Path, fields: dict[str, object], reason: str
+) -> None:
+    response = {"content": text_blocks({"customer_id": "42", "name": "Ada"}), **fields}
+    completed = run_hook_raw(project, response)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["decision"] == "block"
+    assert _parse_single_stderr_event(completed.stderr)["error_code"] == reason
+
+
+def test_hook_checks_flat_text_without_content_blocks(project: Path) -> None:
+    response = {"text": '{"customer_id":"42","name":"Ada"}'}
+    assert run_hook(project, response) == {}
+
+
 def test_plain_text_result_cannot_satisfy_required_fields(project: Path) -> None:
     output = run_hook(project, "No customer found")
     assert "MISSING_REQUIRED_FIELD" in str(output["reason"])
@@ -168,14 +194,21 @@ def test_missing_package_is_fetched_with_uv(project: Path, tmp_path: Path) -> No
     assert delegated == "1"
 
 
-def test_failed_uv_fetch_blocks_instead_of_passing(project: Path, tmp_path: Path) -> None:
+@pytest.fixture
+def failing_uv_bin(tmp_path: Path) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     uv = bin_dir / "uv"
-    uv.write_text("#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
-                  encoding="utf-8")
+    uv.write_text(
+        "#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
+        encoding="utf-8",
+    )
     uv.chmod(0o755)
-    completed = run_hook_without_resultseal(project, bin_dir)
+    return bin_dir
+
+
+def test_failed_uv_fetch_blocks_instead_of_passing(project: Path, failing_uv_bin: Path) -> None:
+    completed = run_hook_without_resultseal(project, failing_uv_bin)
     assert completed.returncode == 0, completed.stderr
     output = json.loads(completed.stdout)
     assert output["decision"] == "block"
@@ -195,6 +228,14 @@ def test_invalid_contract_blocks_instead_of_passing(project: Path) -> None:
     output = run_hook(project, text_blocks({"customer_id": "42"}), "mcp__crm__broken")
     assert output["decision"] == "block"
     assert "could not evaluate" in str(output["reason"])
+
+
+def test_oversized_contract_blocks_even_when_the_prefix_is_valid_json(project: Path) -> None:
+    path = project / ".resultseal" / "contracts" / f"{TOOL}.json"
+    path.write_text(json.dumps(CONTRACT) + " " * Limits().max_file_bytes, encoding="utf-8")
+    output = run_hook(project, text_blocks({"customer_id": "42", "name": "Ada"}))
+    assert output["decision"] == "block"
+    assert "LIMIT_EXCEEDED" in str(output["reason"])
 
 
 @pytest.mark.parametrize(
@@ -230,8 +271,10 @@ def test_manifests_and_marketplaces_agree() -> None:
         pytest.skip("source archives exclude .agents/")
     claude_market = load(REPO_ROOT / ".claude-plugin" / "marketplace.json")
     codex_market = load(codex_market_path)
-    [claude_entry] = claude_market["plugins"]  # type: ignore[misc]
-    [codex_entry] = codex_market["plugins"]  # type: ignore[misc]
+    assert isinstance(claude_market["plugins"], list)
+    assert isinstance(codex_market["plugins"], list)
+    [claude_entry] = claude_market["plugins"]
+    [codex_entry] = codex_market["plugins"]
     assert claude_entry["name"] == codex_entry["name"] == "resultseal"
     assert (REPO_ROOT / claude_entry["source"]).resolve() == PLUGIN
     assert (REPO_ROOT / codex_entry["source"]["path"]).resolve() == PLUGIN
@@ -323,17 +366,9 @@ def test_missing_package_emits_fallback_stderr_error_event(
 
 
 def test_failed_uv_delegation_emits_fallback_stderr_error_event(
-    project: Path, tmp_path: Path
+    project: Path, failing_uv_bin: Path
 ) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text(
-        "#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
-        encoding="utf-8",
-    )
-    uv.chmod(0o755)
-    completed = run_hook_without_resultseal(project, bin_dir)
+    completed = run_hook_without_resultseal(project, failing_uv_bin)
     assert completed.returncode == 0
     assert json.loads(completed.stdout)["decision"] == "block"
     event = _parse_single_stderr_event(completed.stderr)

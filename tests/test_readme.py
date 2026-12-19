@@ -37,9 +37,10 @@ def test_readme_has_python_examples() -> None:
 
 
 def test_readme_python_blocks_run_and_their_results_hold(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    monkeypatch.chdir(REPO_ROOT)
+    # A wheel install doesn't provide an examples/ directory.
+    monkeypatch.chdir(tmp_path)
     namespace: dict[str, object] = {}
     checked = 0
     for block in BLOCKS:

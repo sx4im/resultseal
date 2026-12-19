@@ -14,11 +14,11 @@
     "transport_state": {"enum": ["attempted", "dispatched", "transported", "transport_error"]},
     "truth_state": {"enum": ["observed", "complete", "empty", "not_found", "partial", "stale", "source_mismatch", "unverified_effect", "parse_error", "unknown", "sealed"]},
     "source_ref": {"type": "string", "minLength": 1, "maxLength": 1024},
-    "observed_at": {"type": "string", "format": "date-time"},
-    "source_version": {"type": ["string", "null"], "maxLength": 256},
+    "observed_at": {"type": "string", "minLength": 1, "maxLength": 64, "format": "date-time"},
+    "source_version": {"type": ["string", "null"], "minLength": 1, "maxLength": 256},
     "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-    "evidence_refs": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 2048}},
-    "reason_codes": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[A-Z0-9_]+$"}},
+    "evidence_refs": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "\\S", "maxLength": 2048}},
+    "reason_codes": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[A-Z0-9_]+$", "maxLength": 64}},
     "metadata": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean", "null"]}, "maxProperties": 64}
   }
 }

@@ -87,6 +87,29 @@ def test_parse_error_blocks() -> None:
     assert result.reason_codes == ("PARSE_FAILED",)
 
 
+@pytest.mark.parametrize(
+    "state",
+    [
+        TruthState.EMPTY,
+        TruthState.PARTIAL,
+        TruthState.STALE,
+        TruthState.SOURCE_MISMATCH,
+        TruthState.UNVERIFIED_EFFECT,
+        TruthState.UNKNOWN,
+    ],
+)
+def test_complete_payload_cannot_reverse_a_blocking_state(state: TruthState) -> None:
+    blocked = env(source_version="revision-17", truth_state=state)
+    result = evaluate(blocked, FULL, read_contract(), CLOCK)
+    assert result.decision is Decision.BLOCKED
+    assert result.truth_state is state
+
+
+def test_superscript_digits_are_text_in_source_versions() -> None:
+    assert natural_compare("²", "2") == 1
+    assert natural_compare("²", "³") == -1
+
+
 def test_protocol_conflict_blocks() -> None:
     result = evaluate(
         env(metadata={"protocol_conflict": True}), FULL, read_contract(), CLOCK

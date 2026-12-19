@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import cast
+from typing import TypeVar, cast
 
 from resultseal.canonical import content_hash
 from resultseal.errors import ParseFailedError, SchemaInvalidError
@@ -32,6 +32,8 @@ _KINDS = frozenset({"http_json", "json", "yaml", "mcp", "stdio", "claim_only"})
 
 _MCP_KEYS = ("structuredContent", "isError", "outputSchema")
 _STDIO_KEYS = ("exit_code", "stdout", "stderr")
+_Value = TypeVar("_Value")
+_AdapterInput = Mapping[str, _Value] | Mapping[object, _Value]
 
 
 @dataclass(frozen=True)
@@ -83,20 +85,22 @@ def normalize(
     return handler(raw, clock)
 
 
+def http_target(raw: _AdapterInput[_Value]) -> _Value | None:
+    """Resolve HTTP target aliases without hiding contradictory response evidence."""
+    if "response_target" in raw:
+        if "target_ref" in raw and raw["target_ref"] != raw["response_target"]:
+            raise SchemaInvalidError("target_ref conflicts with response_target")
+        return raw["response_target"]
+    return raw.get("target_ref", raw.get("request_target"))
+
+
 def _normalize_http(
     raw: Mapping[str, JsonValue], clock: ReferenceClock
 ) -> Normalization:
     status = raw.get("status_code")
     if isinstance(status, bool) or not isinstance(status, int):
         raise SchemaInvalidError("status_code must be an integer")
-    # ADAPTERS.md: HTTP inputs may name the target via any of these fields;
-    # the response's own target is the most specific evidence.
-    effective_target = raw
-    if "target_ref" not in raw and "response_target" in raw:
-        effective_target = {**raw, "target_ref": raw["response_target"]}
-    elif "target_ref" not in raw and "request_target" in raw:
-        effective_target = {**raw, "target_ref": raw["request_target"]}
-    raw = effective_target
+    raw = {**raw, "target_ref": http_target(raw)}
     body = raw.get("body")
     if 200 <= status < 400:
         transport = TransportState.TRANSPORTED
@@ -105,14 +109,12 @@ def _normalize_http(
     else:
         transport = TransportState.TRANSPORT_ERROR
         payload, truth = None, TruthState.UNKNOWN
-    hashed = body
     envelope = _envelope(
         raw,
         clock,
         transport_state=transport,
         truth_state=truth,
-        content_source=hashed,
-        payload=payload,
+        content_source=body,
     )
     return Normalization(envelope, payload)
 
@@ -129,7 +131,6 @@ def _normalize_json(
         transport_state=TransportState.TRANSPORTED,
         truth_state=truth,
         content_source=body,
-        payload=payload,
     )
     return Normalization(envelope, payload)
 
@@ -146,17 +147,18 @@ def _normalize_yaml(
         transport_state=TransportState.TRANSPORTED,
         truth_state=TruthState.OBSERVED,
         content_source=raw.get("value"),
-        payload=payload,
     )
     return Normalization(envelope, payload)
 
 
-def _mcp_content_text(content: list[JsonValue]) -> str | None:
-    """Join the ``text`` of every ``type: "text"`` block with newlines.
-
-    Image, audio, and resource blocks are ignored. No text block at all
-    yields ``None``, the same as an absent ``text`` key.
-    """
+def mcp_text(raw: _AdapterInput[object]) -> str | None:
+    """Prefer flat text, otherwise join the text blocks of a CallToolResult."""
+    if "text" in raw:
+        text = raw["text"]
+        return text if isinstance(text, str) else None
+    content = raw.get("content")
+    if not isinstance(content, list):
+        return None
     parts: list[str] = []
     for block in content:
         if isinstance(block, dict) and block.get("type") == "text":
@@ -170,24 +172,14 @@ def _normalize_mcp(
     raw: Mapping[str, JsonValue], clock: ReferenceClock
 ) -> Normalization:
     structured = raw.get("structuredContent")
-    text = raw.get("text")
-    content = raw.get("content")
-    if "text" not in raw and isinstance(content, list):
-        # A CallToolResult carries its text in a ``content`` array; a flat
-        # ``text`` key, when present, wins.
-        text = _mcp_content_text(content)
-    is_error = raw.get("isError") is True
-    if structured is not None:
-        payload: object = structured
-    elif isinstance(text, str):
-        payload = text
-    else:
-        payload = None
+    payload = structured if structured is not None else mcp_text(raw)
+    is_error = raw.get("isError", False)
+    if not isinstance(is_error, bool):
+        raise SchemaInvalidError("isError must be a boolean")
     metadata_extra: dict[str, JsonScalar] = {}
     if is_error:
         metadata_extra["protocol_conflict"] = True
-    schema = raw.get("outputSchema")
-    missing = _missing_schema_fields(schema, structured)
+    missing = missing_schema_fields(raw.get("outputSchema", {}), structured)
     if missing:
         metadata_extra["missing_schema_fields"] = ",".join(missing)
     envelope = _envelope(
@@ -195,8 +187,7 @@ def _normalize_mcp(
         clock,
         transport_state=TransportState.TRANSPORTED,
         truth_state=TruthState.OBSERVED,
-        content_source=structured if structured is not None else text,
-        payload=payload,
+        content_source=payload,
         metadata_extra=metadata_extra,
     )
     return Normalization(envelope, payload)
@@ -220,7 +211,6 @@ def _normalize_stdio(
             transport_state=TransportState.TRANSPORT_ERROR,
             truth_state=TruthState.UNKNOWN,
             content_source=stdout,
-            payload=None,
             metadata_extra=metadata_extra,
         )
         return Normalization(envelope, None)
@@ -229,9 +219,7 @@ def _normalize_stdio(
         payload, parse_failed = _parse_body(stdout)
         truth = TruthState.PARSE_ERROR if parse_failed else TruthState.OBSERVED
     else:
-        payload = stdout if isinstance(stdout, str) and stdout else (
-            stdout if isinstance(stdout, (dict, list)) else None
-        )
+        payload = stdout if isinstance(stdout, (str, dict, list)) and stdout != "" else None
         truth = TruthState.OBSERVED
     envelope = _envelope(
         raw,
@@ -239,7 +227,6 @@ def _normalize_stdio(
         transport_state=TransportState.TRANSPORTED,
         truth_state=truth,
         content_source=stdout,
-        payload=payload,
         metadata_extra=metadata_extra,
     )
     return Normalization(envelope, payload)
@@ -258,7 +245,6 @@ def _normalize_claim_only(
         transport_state=TransportState.ATTEMPTED,
         truth_state=TruthState.UNKNOWN,
         content_source=claim,
-        payload=None,
         metadata_extra=metadata_extra,
         default_source_ref="local://claim",
         default_target_ref="unknown-target",
@@ -266,16 +252,14 @@ def _normalize_claim_only(
     return Normalization(envelope, None)
 
 
-def _missing_schema_fields(schema: object, payload: object) -> list[str]:
+def missing_schema_fields(schema: object, payload: object) -> list[str]:
+    """Check the top-level required list, the supported subset of MCP output schemas."""
     if not isinstance(schema, dict):
-        return []
-    required = schema.get("required")
-    if not isinstance(required, list):
-        return []
-    return [
-        name for name in required
-        if isinstance(name, str) and (not isinstance(payload, dict) or name not in payload)
-    ]
+        raise SchemaInvalidError("outputSchema must be an object")
+    required = schema.get("required", [])
+    if not isinstance(required, list) or any(not isinstance(name, str) for name in required):
+        raise SchemaInvalidError("outputSchema.required must be an array of strings")
+    return [name for name in required if not isinstance(payload, dict) or name not in payload]
 
 
 def _parse_body(body: object) -> tuple[object, bool]:
@@ -310,8 +294,7 @@ def _envelope(
     *,
     transport_state: TransportState,
     truth_state: TruthState,
-    content_source: object,
-    payload: object,
+    content_source: JsonValue,
     metadata_extra: dict[str, JsonScalar] | None = None,
     default_source_ref: str | None = None,
     default_target_ref: str | None = None,
@@ -332,9 +315,7 @@ def _envelope(
     if not isinstance(tool_name, str):
         raise SchemaInvalidError("tool_name must be a string")
 
-    # Adapter inputs arrive from JSON/YAML documents, so the hashed content
-    # is JSON-shaped by construction; canonical_json rejects anything else.
-    digest = content_hash(content_source)  # type: ignore[arg-type]
+    digest = content_hash(content_source)
     short = digest.split(":", 1)[1][:12]
 
     observation_id = raw.get("observation_id")

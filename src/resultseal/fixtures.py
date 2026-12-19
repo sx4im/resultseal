@@ -5,16 +5,15 @@ A fixture is one bounded YAML (or JSON) document::
     fixture_version: 1
     name: <id>
     claim_type: <optional ClaimType hint>
-    contract: <optional inline v1 contract; required for replay>
+    contract: <inline v1 contract, optional for rejection tests>
     input:    <adapter-shaped raw response>
     expected:
       decision: sealed | blocked | rejected
       truth_state: <optional expected final truth state>
       reason_codes: [<subset that must be present>]
 
-``decision: rejected`` asserts the loader itself must refuse the document
-(unsafe input) before any evaluation. There is no implicit contract lookup
-(D9): a bundle without ``contract`` loads but cannot be replayed.
+``decision: rejected`` asserts that preparing the input fails before
+evaluation. Other expectations require an embedded contract for replay.
 """
 
 from __future__ import annotations
@@ -26,9 +25,9 @@ from pathlib import Path
 from resultseal.contracts import load_contract_data
 from resultseal.errors import ContractInvalidError, ParseFailedError
 from resultseal.limits import Limits
-from resultseal.models import ClaimType, Contract, Decision, JsonValue, TruthState
+from resultseal.models import ClaimType, Contract, JsonValue, TruthState
 from resultseal.rules import Evaluation
-from resultseal.safeio import load_json, load_yaml
+from resultseal.safeio import load_json, load_yaml, read_bounded
 
 _ALLOWED_KEYS = frozenset(
     {"fixture_version", "name", "claim_type", "contract", "input", "expected"}
@@ -71,10 +70,7 @@ def expectation_matches(expected: Expectation, evaluation: Evaluation) -> bool:
     (``rejected`` bundles never reach evaluation); ``truth_state`` and
     ``reason_codes`` are checked only when declared, codes as a subset.
     """
-    expected_decision = (
-        Decision.SEALED if expected.decision_literal == "sealed" else Decision.BLOCKED
-    )
-    if evaluation.decision is not expected_decision:
+    if evaluation.decision.value != expected.decision_literal:
         return False
     if (
         expected.truth_state is not None
@@ -87,7 +83,7 @@ def expectation_matches(expected: Expectation, evaluation: Evaluation) -> bool:
 def load_fixture_file(path: Path, limits: Limits) -> FixtureBundle:
     suffix = path.suffix.lower()
     try:
-        data = path.read_bytes()
+        data = read_bounded(path, limits)
     except OSError as exc:
         raise ParseFailedError(
             "fixture file could not be read", detail=str(exc)[:120]
@@ -117,7 +113,7 @@ def _build(doc: object, limits: Limits) -> FixtureBundle:
             "missing fixture fields", detail=", ".join(sorted(missing))
         )
     version = doc.get("fixture_version")
-    if version != 1:
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         raise ContractInvalidError(
             "unsupported fixture_version", detail=repr(version)
         )
@@ -173,7 +169,7 @@ def _expectation(value: object) -> Expectation:
             detail=", ".join(sorted(str(k) for k in unknown)),
         )
     decision = value.get("decision")
-    if decision not in _DECISIONS:
+    if not isinstance(decision, str) or decision not in _DECISIONS:
         raise ContractInvalidError(
             "expected.decision must be sealed | blocked | rejected",
             detail=repr(decision),
@@ -194,7 +190,7 @@ def _expectation(value: object) -> Expectation:
     if not isinstance(codes_raw, list) or any(not isinstance(c, str) for c in codes_raw):
         raise ContractInvalidError("expected.reason_codes must be an array of strings")
     return Expectation(
-        decision_literal=str(decision),
+        decision_literal=decision,
         truth_state=truth,
         reason_codes=tuple(codes_raw),
     )

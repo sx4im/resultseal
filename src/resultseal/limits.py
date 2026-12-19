@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, time
 from math import isfinite
 
 from resultseal.errors import LimitExceededError, SchemaInvalidError
@@ -55,13 +56,17 @@ def _walk(obj: JsonValue, depth: int, budget: _Budget) -> None:
         _check_string(obj, budget.limits)
     elif isinstance(obj, dict):
         for key, value in obj.items():
-            if isinstance(key, str):
-                budget.nodes += 1
-                _check_string(key, budget.limits)
+            if not isinstance(key, str):
+                raise SchemaInvalidError("object keys must be strings")
+            budget.nodes += 1
+            _check_string(key, budget.limits)
             _walk(value, depth + 1, budget)
     elif isinstance(obj, list):
         for item in obj:
             _walk(item, depth + 1, budget)
+    elif obj is not None and not isinstance(obj, (int, float, date, time)):
+        # YAML timestamps are the only non-JSON values the adapters accept.
+        raise SchemaInvalidError("unsupported value in input document")
 
 
 def _check_string(value: str, limits: Limits) -> None:

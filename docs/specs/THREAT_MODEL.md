@@ -1,22 +1,43 @@
-# Threat Model
+# What ResultSeal can verify
 
-## Assets
+ResultSeal decides whether the supplied observation meets a contract. The
+caller controls the contract, the reference clock and the code that collects
+observations. Treat all three as trusted inputs to the decision.
 
-The main assets are the integrity of the promotion decision, user data embedded in tool results, local credentials, filesystem boundaries, CI execution, and developer trust in reports.
+## What the core enforces
 
-## Threats and controls
+- The package processes local values and files. It never fetches a URL,
+  runs a tool, executes a contract or calls a model.
+- JSON and restricted YAML documents reject duplicate keys. YAML anchors,
+  aliases and unsupported tags are refused. The loader accepts a limited set
+  of safe scalar and collection tags.
+- Default limits per document are 131,072 bytes, 32 levels, 4,096 nodes
+  including mapping keys, and 16,384 characters per string. Mapping inputs
+  use the structural limits. Nested serialized documents retain default
+  limits. These limits do not cap an entire directory of fixtures.
+- The default contract output path restricts generated filenames to the
+  contracts directory. User-supplied file arguments and explicit `--out`
+  paths are the caller’s responsibility.
+- Pure [promotion rules](PROMOTION_RULES.md) use the injected clock.
+  Decision records omit raw payloads and headers. A fingerprint identifies
+  record contents and provides no authentication or proof of origin.
 
-| Threat | Required control |
-|---|---|
-| Unsafe YAML tags or object construction | Safe parser only; reject tags and custom constructors. |
-| Path traversal | Resolve paths under an allowed root and reject escapes. |
-| Dynamic code execution | No `eval`, `exec`, plugin imports, templates, or shell commands. |
-| Network exfiltration | Core package has no network behavior; adapters accept values, not URLs to fetch. |
-| Secret leakage | Redact configured secret patterns; never include environment or headers by default. |
-| Resource exhaustion | Enforce size, depth, collection, and report limits. |
-| Result poisoning | Preserve source/target identity and require explicit evidence. |
-| False promotion | Fail closed for unknown, empty, partial, stale, and unverified states. |
-| Nondeterministic reports | Stable ordering, injectable clock, deterministic fingerprints. |
+## What the integration must verify
 
-The threat model does not claim to secure the external tool or database. It protects the local evaluation and promotion boundary.
+1. **Origin.** Populate source and target from the actual exchange. A caller
+   that copies expected labels into an observation can hide a wrong target.
+2. **Meaning.** Check types, nullability and domain-specific success fields.
+   A nonempty error object can satisfy a weak contract. Use an absence
+   sentinel that cannot occur in unrelated values.
+3. **Time and effects.** Preserve the original observation time. Require
+   evidence for effect claims and independently verify each reference.
+   A post-tool hook cannot undo an action.
+4. **Confidentiality.** Keep secrets out of identifiers, references, fixture
+   names, paths and error messages. `--redact` replaces explicitly named
+   fields. It does not scan for secrets. Review reports before sharing.
+5. **Execution environment.** Review hooks before enabling them. The optional
+   [plugin](../../plugins/resultseal/README.md) runs outside the core. Its
+   `uv` fallback can install a package from a registry. Preinstall the package
+   for offline use. Tools without matching contracts pass through.
 
+Use the [security reporting process](../../SECURITY.md) for sensitive reports.

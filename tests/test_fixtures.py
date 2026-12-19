@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from resultseal.errors import ContractInvalidError, LimitExceededError
-from resultseal.fixtures import FixtureBundle, load_fixture_file
+from resultseal.fixtures import Expectation, FixtureBundle, expectation_matches, load_fixture_file
 from resultseal.limits import Limits
-from resultseal.models import ClaimType, TruthState
+from resultseal.models import ClaimType, Decision, TruthState
+from resultseal.rules import Evaluation
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "fixtures"
@@ -59,6 +60,32 @@ def test_expected_truth_state_parsed() -> None:
     assert bundle.expected.decision_literal == "blocked"
     assert bundle.expected.truth_state is TruthState.EMPTY
     assert bundle.expected.reason_codes == ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",)
+
+
+def test_rejection_cannot_match_a_blocked_evaluation() -> None:
+    expected = Expectation("rejected", None, ())
+    blocked = Evaluation(Decision.BLOCKED, TruthState.EMPTY, ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",))
+    assert not expectation_matches(expected, blocked)
+
+
+@pytest.mark.parametrize("version", ["true", "1.0"])
+def test_fixture_version_must_be_an_integer(version: str) -> None:
+    raw = (
+        f"fixture_version: {version}\nname: x\n"
+        "input: {kind: json}\nexpected: {decision: blocked}\n"
+    )
+    with pytest.raises(ContractInvalidError, match="unsupported fixture_version"):
+        FixtureBundle.loads(raw, LIMITS)
+
+
+@pytest.mark.parametrize("decision", ["[]", "{}"])
+def test_collection_is_not_a_decision(decision: str) -> None:
+    raw = (
+        "fixture_version: 1\nname: x\ninput: {kind: json}\n"
+        f"expected:\n  decision: {decision}\n"
+    )
+    with pytest.raises(ContractInvalidError, match="expected.decision"):
+        FixtureBundle.loads(raw, LIMITS)
 
 
 def test_unknown_top_level_key_rejected() -> None:

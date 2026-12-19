@@ -5,18 +5,8 @@ reference clock always produce an identical ``Evaluation``. It performs no
 I/O, reads no environment, consults no wall clock (freshness uses the
 injected ``ReferenceClock``), and cannot execute contract data.
 
-Precedence — the first matching row decides; later rows are skipped:
-
-1. no dispatch record            -> blocked/unknown   NO_DISPATCH
-2. transport error               -> blocked/unknown   TRANSPORT_FAILED
-3. parse failure                 -> blocked           PARSE_FAILED
-4. protocol self-contradiction   -> blocked/unknown   PROTOCOL_CONFLICT
-5. unusable payload, no sentinel -> blocked/empty     EMPTY_WITHOUT_NOT_FOUND_SENTINEL
-6. identity mismatch             -> blocked           SOURCE_MISMATCH / TARGET_MISMATCH
-7. freshness failure             -> blocked/stale     STALE_OBSERVATION
-8. missing required fields       -> blocked/partial   MISSING_REQUIRED_FIELD
-9. claimed effect w/o evidence   -> blocked           UNVERIFIED_EFFECT
-10. all conditions satisfied      -> sealed            SEALED_WITH_REQUIRED_EVIDENCE
+The first matching rule decides. The order, truth states and reason codes
+are part of the public contract in docs/specs/PROMOTION_RULES.md.
 
 Sentinel rule: a not-found sentinel matches when the parsed payload equals
 the sentinel string or is an object with a top-level value equal to it.
@@ -55,7 +45,7 @@ class ReferenceClock:
     now: datetime
 
     def __post_init__(self) -> None:
-        if self.now.tzinfo is None:
+        if not isinstance(self.now, datetime) or self.now.utcoffset() is None:
             raise InvalidArgumentError("ReferenceClock.now must be timezone-aware")
 
 
@@ -67,8 +57,12 @@ class Evaluation:
 
 
 def format_clock(now: datetime) -> str:
-    """Canonical instant rendering: UTC, second precision, ``Z`` suffix."""
-    return now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """Preserve the exact UTC instant so a zero-second age limit works."""
+    try:
+        utc = now.astimezone(UTC)
+    except OverflowError as exc:
+        raise InvalidArgumentError("reference clock is outside the UTC datetime range") from exc
+    return utc.isoformat().removesuffix("+00:00") + "Z"
 
 
 def evaluate(
@@ -92,18 +86,30 @@ def evaluate(
         return Evaluation(
             Decision.BLOCKED, TruthState.UNKNOWN, ("PROTOCOL_CONFLICT",)
         )
+    # A caller supplying a preclassified envelope cannot erase a blocking
+    # observation simply by pairing it with a complete-looking payload.
+    if envelope.truth_state in (
+        TruthState.EMPTY,
+        TruthState.PARTIAL,
+        TruthState.STALE,
+        TruthState.SOURCE_MISMATCH,
+        TruthState.UNVERIFIED_EFFECT,
+        TruthState.UNKNOWN,
+    ):
+        return Evaluation(Decision.BLOCKED, envelope.truth_state, ("SCHEMA_INVALID",))
 
-    sentinel_matched = _sentinel_matched(payload, contract.not_found_sentinel)
-    if contract.claim_type is ClaimType.NOT_FOUND and not sentinel_matched:
-        return Evaluation(
-            Decision.BLOCKED,
-            TruthState.EMPTY if _unusable(payload) else TruthState.OBSERVED,
-            ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",),
-        )
-    if _unusable(payload) and not sentinel_matched:
+    if unusable_payload(payload):
         return Evaluation(
             Decision.BLOCKED,
             TruthState.EMPTY,
+            ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",),
+        )
+    if contract.claim_type is ClaimType.NOT_FOUND and not _sentinel_matched(
+        payload, contract.not_found_sentinel
+    ):
+        return Evaluation(
+            Decision.BLOCKED,
+            TruthState.OBSERVED,
             ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",),
         )
 
@@ -127,7 +133,9 @@ def evaluate(
         for name in contract.required_fields
         if not isinstance(payload, dict) or name not in payload
     ]
-    if missing or envelope.metadata.get("missing_schema_fields"):
+    # The empty string is a valid JSON property name, so a missing-fields
+    # marker can be present even when its rendered list is empty.
+    if missing or "missing_schema_fields" in envelope.metadata:
         return Evaluation(Decision.BLOCKED, TruthState.PARTIAL, ("MISSING_REQUIRED_FIELD",))
 
     if (
@@ -153,7 +161,7 @@ def natural_compare(left: str, right: str) -> int:
     left_runs = _RUN_RE.findall(left)
     right_runs = _RUN_RE.findall(right)
     for run_left, run_right in zip(left_runs, right_runs, strict=False):
-        if run_left.isdigit() and run_right.isdigit():
+        if run_left.isdecimal() and run_right.isdecimal():
             as_int_left, as_int_right = int(run_left), int(run_right)
             if as_int_left != as_int_right:
                 return -1 if as_int_left < as_int_right else 1
@@ -164,8 +172,11 @@ def natural_compare(left: str, right: str) -> int:
     return 0
 
 
-def _unusable(payload: object) -> bool:
-    return payload is None or payload == "" or payload == {} or payload == []
+def unusable_payload(payload: object) -> bool:
+    """Blank text and empty collections carry no evidence. Zero and false do."""
+    if isinstance(payload, str):
+        return not payload.strip()
+    return payload is None or payload == {} or payload == []
 
 
 def _sentinel_matched(payload: object, sentinel: str | None) -> bool:

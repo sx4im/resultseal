@@ -434,3 +434,58 @@ the payload and hashed content. Non-text blocks are ignored, a flat `text`
 still takes precedence, and an empty or text-free `content` array stays an
 empty observation. `isError: true` blocks as `PROTOCOL_CONFLICT` as before.
 The playground adapter mirrors the rule.
+
+## D40 — 2026-12-19 — Keep the Stripe and kubectl observations distinct
+
+The Stripe list envelope has fields but lacks the required customer ID and
+email, so the result is partial. The kubectl command returns empty stdout,
+so its result is empty. Both block. The catalog and replay suite keep both
+examples to show why a successful request alone cannot establish absence.
+
+## D41 — 2026-12-19 — Reject ambiguous inputs before promotion
+
+JSON and YAML keys must be unique. A later duplicate could otherwise replace
+the field that determines the decision. A supplied MCP error flag must be
+boolean, and its schema’s required list must contain strings. Conflicting HTTP
+response targets are invalid. Wrappers preserve reported identity and freshness
+when present and reject conflicts with explicit references. The hook uses the
+same MCP helper as Python callers.
+
+Blank text provides no observation and blank references provide no evidence.
+Zero and false remain valid JSON values. Preclassified blocking states cannot
+be overridden by supplying a different payload. A default timestamp preserves
+the injected clock’s microseconds so a zero-second age limit works exactly.
+
+## D42 — 2026-12-19 — Separate fixture rejection from a blocked decision
+
+A rejection fixture tests input preparation, even when it includes a contract.
+Successful preparation is a mismatch. It has no decision or fingerprint.
+An actual rejection has a code and no truth state. This keeps a blocked
+evaluation from passing a test intended to exercise the loader or adapter.
+JSON reports redact named fields before computing a fingerprint. Markdown
+also honors redaction of tool and target names. JUnit replaces characters
+that XML 1.0 cannot represent.
+
+## D43 — 2026-12-19 — Keep the first example independent of the checkout
+
+The README starts with a complete in-memory example. Its Python snippets run
+in order in an empty directory. Catalog and HTML checks compare actual fixture
+names and outcomes even without Node. The browser explains its verdict using
+the same text as the reason-code list. The scaffolder links editors to the
+public contract schema on GitHub. Loading a contract never fetches that URL.
+
+## D44 — 2026-12-19 — Keep source archives free of local caches
+
+A local build included `.impeccable/hook.cache.json` even though Git ignored
+it via `.git/info/exclude`. Exclude both `.impeccable/` and `graft/` in the
+source distribution configuration. D31 still excludes local agent directories.
+The wheel continues to contain only the Python package and distribution metadata.
+
+## D45 — 2026-12-19 — Preserve time precision and CI failure semantics
+
+A browser date truncated a future observation by one microsecond and accepted
+it at a zero-second age limit. Compare integer microseconds in the browser
+using the same six fractional digits that Python retains. A missing or
+malformed fixture document exits before rendering a CI report. Regression
+tests keep the distinction between that error and a completed suite with a
+mismatched expectation.

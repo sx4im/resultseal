@@ -1,5 +1,33 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Replay cases for empty kubectl output and a Stripe list with no customers
+  ([#64](https://github.com/sx4im/resultseal/pull/64), [#65](https://github.com/sx4im/resultseal/pull/65)).
+- The MCP adapter reads text blocks in standard content arrays
+  ([#66](https://github.com/sx4im/resultseal/pull/66)).
+- Self-contained quickstarts, a field-by-field contract reference and a
+  contributor walkthrough. Automated checks compare the catalog and
+  playground outcomes with the fixture files.
+
+### Fixed
+
+- Reject duplicate document keys, invalid MCP flags and schema requirements,
+  conflicting HTTP target labels and blank evidence references. Blank text
+  cannot support a claim. Existing blocking states remain blocked.
+- Preserve timestamp precision and reported identity, version and freshness
+  through Python wrappers. The hook uses the installed MCP helper.
+- Distinguish a preparation error from a blocked result in replay. Report
+  unexpected preparation success as a mismatch and continue the suite.
+- Honor redaction for Markdown identifiers and JSON rejection output. Keep
+  JUnit reports valid when names contain XML-incompatible characters.
+- Align browser validation with the Python checks for ambiguous inputs and
+  reveal the selected preset on mobile. Generated contracts point to the
+  schema in the public repository.
+- Exclude local tool caches from the source distribution.
+
 ## [0.4.0] — 2026-12-06
 
 ### Added

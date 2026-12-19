@@ -1,8 +1,7 @@
 // Browser port of ResultSeal's adapters (normalize.py), contract validation
 // (models.Contract), and promotion rules (rules.py) for the GitHub Pages
-// playground. tests/test_playground.py replays every shipped fixture through
-// this file under Node and requires the same decision, truth state, and
-// reason codes as the Python engine. Change both together.
+// playground. tests/test_playground.py compares every JSON-compatible
+// fixture and preset against Python under Node. Change both engines together.
 "use strict";
 
 const KINDS = ["http_json", "json", "yaml", "mcp", "stdio", "claim_only"];
@@ -26,6 +25,29 @@ class InputError extends Error {
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isInt = (v) => typeof v === "number" && Number.isInteger(v);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const validString = (v, max) => typeof v === "string" && v.length > 0 && Array.from(v).length <= max;
+
+function parseDocument(text) {
+  const limit = 131072;
+  if (text.length > limit || new TextEncoder().encode(text).length > limit) {
+    throw new InputError("LIMIT_EXCEEDED", "JSON input exceeds 128 KiB");
+  }
+  const value = JSON.parse(text);
+  // JSON.parse keeps only the last occurrence of a key. Scan the validated
+  // text, skipping quoted values, to catch duplicates before using the result.
+  const objects = [];
+  for (const [token] of text.matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}]/g)) {
+    if (token === "{") objects.push(new Set());
+    else if (token === "}") objects.pop();
+    else if (token.endsWith(":")) {
+      const name = JSON.parse(token.slice(0, -1));
+      const keys = objects.at(-1);
+      if (keys.has(name)) throw new SyntaxError("Duplicate key in JSON object");
+      keys.add(name);
+    }
+  }
+  return value;
+}
 
 // Mirror limits.walk_bounds for outer inputs and parsed JSON bodies.
 function walkBounds(value) {
@@ -89,22 +111,21 @@ function loadContract(raw) {
     throw invalid("required_fields must be an array of strings");
   }
   if (fields.length > 64) throw invalid("required_fields exceeds 64 items");
-  if (fields.some((f) => f.length === 0 || f.length > 256)) {
+  if (fields.some((f) => !validString(f, 256))) {
     throw invalid("required_fields entries must be 1..256 characters");
   }
 
   const optionalString = (key) => {
     const value = raw[key] ?? null;
-    if (value !== null && typeof value !== "string") throw invalid(`field '${key}' must be a string or null`);
-    if (value === "") throw invalid(`field '${key}' must be non-empty`);
+    if (value !== null && !validString(value, 256)) throw invalid(`${key} must have 1..256 characters or be null`);
     return value;
   };
   const requiredString = (key) => {
     const value = raw[key];
-    if (typeof value !== "string" || value === "") throw invalid(`field '${key}' must be a non-empty string`);
+    if (!validString(value, 1024)) throw invalid(`${key} must have 1..1024 characters`);
     return value;
   };
-  const effect = raw.effect_evidence_required ?? false;
+  const effect = has(raw, "effect_evidence_required") ? raw.effect_evidence_required : false;
   if (typeof effect !== "boolean") throw invalid("effect_evidence_required must be boolean");
 
   const contract = {
@@ -142,8 +163,6 @@ function inferKind(raw) {
   return "json";
 }
 
-// Joins the text of every `type: "text"` content block; mirrors
-// normalize._mcp_content_text.
 function mcpContentText(content) {
   const parts = content
     .filter((block) => isObject(block) && block.type === "text" && typeof block.text === "string")
@@ -157,8 +176,9 @@ function parseBody(body) {
   if (typeof body === "string") {
     let parsed;
     try {
-      parsed = JSON.parse(body);
-    } catch (_) {
+      parsed = parseDocument(body);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
       return [null, true];
     }
     walkBounds(parsed);
@@ -179,6 +199,9 @@ function normalize(raw, nowIso) {
 
   if (kind === "http_json") {
     if (!isInt(raw.status_code)) throw new InputError("SCHEMA_INVALID", "status_code must be an integer");
+    if (has(raw, "response_target") && has(raw, "target_ref") && raw.target_ref !== raw.response_target) {
+      throw new InputError("SCHEMA_INVALID", "target_ref conflicts with response_target");
+    }
     if (!has(raw, "target_ref")) {
       if (has(raw, "response_target")) raw = { ...raw, target_ref: raw.response_target };
       else if (has(raw, "request_target")) raw = { ...raw, target_ref: raw.request_target };
@@ -198,18 +221,28 @@ function normalize(raw, nowIso) {
   } else if (kind === "yaml") {
     throw new InputError("SCHEMA_INVALID", "kind: yaml inputs need the CLI; the playground parses JSON only");
   } else if (kind === "mcp") {
+    if (has(raw, "isError") && typeof raw.isError !== "boolean") {
+      throw new InputError("SCHEMA_INVALID", "isError must be a boolean");
+    }
+    if (has(raw, "outputSchema") && !isObject(raw.outputSchema)) {
+      throw new InputError("SCHEMA_INVALID", "outputSchema must be an object");
+    }
     const structured = raw.structuredContent ?? null;
     const text = !has(raw, "text") && Array.isArray(raw.content) ? mcpContentText(raw.content) : raw.text;
     payload = structured !== null ? structured : typeof text === "string" ? text : null;
     if (raw.isError === true) extra.protocol_conflict = true;
-    const required = raw.outputSchema?.required;
-    if (Array.isArray(required)) {
-      const missing = required.filter((name) => typeof name === "string" &&
-        (!isObject(structured) || !has(structured, name)));
-      if (missing.length) extra.missing_schema_fields = missing.join(",");
+    if (raw.outputSchema && has(raw.outputSchema, "required")) {
+      const required = raw.outputSchema.required;
+      if (!Array.isArray(required) || required.some((name) => typeof name !== "string")) {
+        throw new InputError("SCHEMA_INVALID", "outputSchema.required must be an array of strings");
+      }
+      if (required.some((name) => !isObject(structured) || !has(structured, name))) {
+        extra.missing_schema_fields = true;
+      }
     }
   } else if (kind === "stdio") {
     if (!isInt(raw.exit_code)) throw new InputError("SCHEMA_INVALID", "exit_code must be an integer");
+    if (typeof raw.command === "string") extra.command = raw.command;
     const stdout = raw.stdout;
     if (raw.exit_code !== 0) {
       transport = "transport_error";
@@ -224,6 +257,7 @@ function normalize(raw, nowIso) {
       payload = stdout;
     }
   } else if (kind === "claim_only") {
+    if (typeof raw.claim === "string") extra.claimed_text = raw.claim.slice(0, 200);
     transport = "attempted";
     truth = "unknown";
     defaults = { source_ref: "local://claim", target_ref: "unknown-target" };
@@ -231,35 +265,41 @@ function normalize(raw, nowIso) {
 
   const sourceRef = raw.source_ref ?? defaults.source_ref ?? null;
   const targetRef = raw.target_ref ?? defaults.target_ref ?? null;
-  if (typeof sourceRef !== "string" || !sourceRef) {
-    throw new InputError("SCHEMA_INVALID", "source_ref must be a non-empty string");
+  if (!validString(sourceRef, 1024) || !validString(targetRef, 1024)) {
+    throw new InputError("SCHEMA_INVALID", "source_ref and target_ref must have 1..1024 characters");
   }
-  if (typeof targetRef !== "string" || !targetRef) {
-    throw new InputError("SCHEMA_INVALID", "target_ref must be a non-empty string");
+  if (!validString(raw.tool_name ?? "unspecified-tool", 256)) {
+    throw new InputError("SCHEMA_INVALID", "tool_name must have 1..256 characters");
   }
-  const toolName = raw.tool_name ?? "unspecified-tool";
-  if (typeof toolName !== "string" || !toolName) {
-    throw new InputError("SCHEMA_INVALID", "tool_name must be a non-empty string");
+  for (const key of ["observation_id", "tool_call_id"]) {
+    if (typeof raw[key] === "string" && !validString(raw[key], 256)) {
+      throw new InputError("SCHEMA_INVALID", key + " must have 1..256 characters");
+    }
   }
   const evidence = raw.evidence_refs ?? [];
-  if (!Array.isArray(evidence) || evidence.some((e) => typeof e !== "string" || !e)) {
-    throw new InputError("SCHEMA_INVALID", "evidence_refs must be an array of non-empty strings");
+  if (!Array.isArray(evidence) || evidence.length > 64 ||
+      evidence.some((e) => !validString(e, 2048) || !e.trim())) {
+    throw new InputError("SCHEMA_INVALID", "Expected up to 64 nonblank evidence references of at most 2048 characters");
   }
   const sourceVersion = raw.source_version ?? null;
-  if (sourceVersion !== null && (typeof sourceVersion !== "string" || !sourceVersion)) {
-    throw new InputError("SCHEMA_INVALID", "source_version must be a non-empty string or null");
+  if (sourceVersion !== null && !validString(sourceVersion, 256)) {
+    throw new InputError("SCHEMA_INVALID", "source_version must have 1..256 characters or be null");
   }
   const observedAt = has(raw, "observed_at") ? raw.observed_at : nowIso;
-  if (typeof observedAt !== "string" || !observedAt) {
+  if (!validString(observedAt, 64)) {
     throw new InputError("SCHEMA_INVALID", "observed_at must be an ISO-8601 string");
   }
-  const metadata = {};
+  const metadata = Object.create(null);
+  metadata.input_kind = kind;
   if (isObject(raw.metadata)) {
     for (const [key, value] of Object.entries(raw.metadata)) {
       if (value === null || typeof value !== "object") metadata[key] = value;
     }
   }
   Object.assign(metadata, extra);
+  if (Object.keys(metadata).length > 64) {
+    throw new InputError("SCHEMA_INVALID", "metadata exceeds 64 properties");
+  }
 
   const envelope = {
     transport_state: transport,
@@ -295,13 +335,24 @@ function naturalCompare(left, right) {
 // Offset-aware ISO-8601 only, like rules._parse_timestamp: a naive timestamp
 // cannot be compared to the reference clock and is refused.
 function parseTimestamp(value) {
-  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(value)) return null;
+  const timestamp = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):\d{2}(?::\d{2}(?:\.(\d+))?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+  const match = timestamp.exec(value);
+  if (!match) return null;
+  const [, day, hour, fraction = ""] = match;
+  // Date.parse silently rolls February 30 and hour 24 into the next day.
+  const date = new Date(day);
+  if (day.startsWith("0000") || hour > "23" ||
+      Number.isNaN(date.getTime()) || !date.toISOString().startsWith(day)) return null;
   const ms = Date.parse(value.replace(" ", "T"));
-  return Number.isNaN(ms) ? null : ms;
+  if (Number.isNaN(ms)) return null;
+  // Date.parse keeps milliseconds. Python also compares the next three digits.
+  const subMs = fraction.padEnd(6, "0").slice(3, 6);
+  return BigInt(ms) * 1000n + BigInt(subMs);
 }
 
 const unusable = (p) =>
-  p === null || p === "" || (Array.isArray(p) && p.length === 0) || (isObject(p) && Object.keys(p).length === 0);
+  p === null || (typeof p === "string" && !p.trim()) ||
+  (Array.isArray(p) && p.length === 0) || (isObject(p) && Object.keys(p).length === 0);
 
 function sentinelMatched(payload, sentinel) {
   if (sentinel === null) return false;
@@ -320,11 +371,10 @@ function evaluate(envelope, payload, contract, nowMs) {
   if (envelope.truth_state === "parse_error") return blocked("parse_error", "PARSE_FAILED");
   if (envelope.metadata.protocol_conflict === true) return blocked("unknown", "PROTOCOL_CONFLICT");
 
-  const matched = sentinelMatched(payload, contract.not_found_sentinel);
-  if (contract.claim_type === "not_found" && !matched) {
-    return blocked(unusable(payload) ? "empty" : "observed", "EMPTY_WITHOUT_NOT_FOUND_SENTINEL");
+  if (unusable(payload)) return blocked("empty", "EMPTY_WITHOUT_NOT_FOUND_SENTINEL");
+  if (contract.claim_type === "not_found" && !sentinelMatched(payload, contract.not_found_sentinel)) {
+    return blocked("observed", "EMPTY_WITHOUT_NOT_FOUND_SENTINEL");
   }
-  if (unusable(payload) && !matched) return blocked("empty", "EMPTY_WITHOUT_NOT_FOUND_SENTINEL");
 
   const identity = [];
   if (envelope.source_ref !== contract.source_ref) identity.push("SOURCE_MISMATCH");
@@ -337,13 +387,15 @@ function evaluate(envelope, payload, contract, nowMs) {
       return blocked("stale", "STALE_OBSERVATION");
     }
   } else if (contract.freshness_mode === "max_age_seconds") {
-    const observed = parseTimestamp(envelope.observed_at);
-    if (observed === null) return blocked("unknown", "SCHEMA_INVALID");
-    const age = (nowMs - observed) / 1000;
-    if (age < 0 || age > contract.max_age_seconds) return blocked("stale", "STALE_OBSERVATION");
+    const observedUs = parseTimestamp(envelope.observed_at);
+    if (observedUs === null) return blocked("unknown", "SCHEMA_INVALID");
+    const ageUs = BigInt(nowMs) * 1000n - observedUs;
+    if (ageUs < 0n || ageUs > BigInt(contract.max_age_seconds) * 1000000n) {
+      return blocked("stale", "STALE_OBSERVATION");
+    }
   }
 
-  if (envelope.metadata.missing_schema_fields ||
+  if (has(envelope.metadata, "missing_schema_fields") ||
       contract.required_fields.some((name) => !isObject(payload) || !has(payload, name))) {
     return blocked("partial", "MISSING_REQUIRED_FIELD");
   }
@@ -358,15 +410,13 @@ function evaluate(envelope, payload, contract, nowMs) {
   return verdict("sealed", sealedTruth, ["SEALED_WITH_REQUIRED_EVIDENCE"]);
 }
 
-// The playground's single entrypoint. Returns a verdict, or {error, message}
-// for input the CLI would reject with exit code 2.
+// The editor handles parse errors before passing documents to the evaluator.
 function evaluateObservation(raw, rawContract, now = new Date()) {
   try {
     walkBounds(raw);
     walkBounds(rawContract);
     const contract = loadContract(rawContract);
-    const nowIso = now.toISOString().replace(/\.\d{3}Z$/, "Z");
-    const { envelope, payload } = normalize(raw, nowIso);
+    const { envelope, payload } = normalize(raw, now.toISOString());
     return evaluate(envelope, payload, contract, now.getTime());
   } catch (err) {
     if (err instanceof InputError) return { error: err.code, message: err.message };
@@ -598,5 +648,5 @@ function isVerdictStale(lastEvaluated, currentRaw, currentContract) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { evaluateObservation, PRESETS, isVerdictStale };
+  module.exports = { evaluateObservation, parseDocument, PRESETS, isVerdictStale };
 }

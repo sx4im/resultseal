@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ResultSeal: Deterministic Python Validation for AI-Agent &amp; MCP Tool Results</title>
-  <meta name="description" content="Stop AI agents from hallucinating on empty [], Slack HTTP 200 ok: false, GraphQL 200 errors, stale cache, and MCP isError: true tool results. Offline Python library, CLI, and interactive playground.">
+  <title>ResultSeal | Check AI agent and MCP tool results in Python</title>
+  <meta name="description" content="Try a customer lookup, inspect a blocked response, and write a Python contract for your tool. Run ResultSeal locally on HTTP, MCP, JSON and command output.">
   <link rel="canonical" href="https://sx4im.github.io/resultseal/">
   <script type="application/ld+json">
   {
@@ -41,12 +41,12 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
-  <meta property="og:image:alt" content="ResultSeal: Python contracts for AI tool results, with one runtime dependency">
+  <meta property="og:image:alt" content="ResultSeal — Validate AI-agent tool results">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="ResultSeal: Validate AI tool results">
   <meta name="twitter:description" content="Check empty, partial, stale and unverified tool results against explicit contracts. Try the playground.">
   <meta name="twitter:image" content="https://sx4im.github.io/resultseal/social-preview.png">
-  <meta name="twitter:image:alt" content="ResultSeal: Python contracts for AI tool results, with one runtime dependency">
+  <meta name="twitter:image:alt" content="ResultSeal — Validate AI-agent tool results">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="stylesheet" href="styles.css">
@@ -55,7 +55,7 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <a href="#top" class="brand">
-        <img src="logo.png" width="56" height="56" alt="ResultSeal logo">
+        <img src="logo.png" width="56" height="56" alt="">
         <span>ResultSeal</span>
       </a>
       <nav class="topbar-nav" aria-label="Primary navigation">
@@ -83,7 +83,7 @@
     <nav id="mobileNav" class="mobile-nav" aria-label="Mobile navigation" hidden>
       <div class="container mobile-nav-links">
         <a href="#playground">Playground</a>
-        <a href="#why-schema-is-not-enough">Why Schema Isn't Enough</a>
+        <a href="#why-schema-is-not-enough">What the contract adds</a>
         <a href="#quickstart">Quickstart</a>
         <a href="#fixtures">Fixtures (22)</a>
         <a href="#reason-codes">Reason Codes (12)</a>
@@ -93,10 +93,10 @@
 
   <main class="container">
     <section class="hero">
-      <h1>Validate tool results before agents state them as fact.</h1>
+      <h1>What does a tool result prove?</h1>
       <p class="hero-sub">
-        Deterministic Python library, CLI, and MCP hook blocking empty <code>[]</code>,
-        HTTP 200 error envelopes, stale cache, and partial payloads.
+        An empty search can’t prove a customer is missing. Try a response below,
+        edit the contract, and see which claims ResultSeal allows.
       </p>
     </section>
 
@@ -108,14 +108,14 @@
       <div class="editor-grid">
         <div class="card">
           <div class="card-header">
-            <span>Raw Tool Observation (JSON)</span>
+            <span>Tool response (JSON)</span>
             <span class="card-meta">input</span>
           </div>
           <textarea id="rawInput" spellcheck="false" aria-label="Raw tool observation as JSON"></textarea>
         </div>
         <div class="card">
           <div class="card-header">
-            <span>Observation Contract (JSON)</span>
+            <span>Contract (JSON)</span>
             <span class="card-meta">contract</span>
           </div>
           <textarea id="contractInput" spellcheck="false" aria-label="Observation contract as JSON"></textarea>
@@ -123,8 +123,8 @@
       </div>
 
       <div class="action-bar">
-        <button id="evaluateBtn" type="button" class="btn-run" onclick="evaluateContract()">Evaluate Observation Contract</button>
-        <p class="action-note">Runs offline via browser JSON engine. Python CLI handles YAML and SHA-256 records.</p>
+        <button id="evaluateBtn" type="button" class="btn-run" onclick="evaluateContract()">Evaluate contract</button>
+        <p class="action-note">Your input stays in this browser. Use the Python CLI for YAML and fingerprints.</p>
       </div>
 
       <div id="verdictBox" class="verdict-box" role="status" aria-live="polite">
@@ -150,30 +150,29 @@
       <section class="doc-section" id="why-schema-is-not-enough">
         <div class="problem-grid">
           <div class="problem-copy">
-            <h2>Why schema validation isn't enough</h2>
+            <h2>What the contract adds</h2>
             <p>
-              Typed schemas (Pydantic, Instructor, JSON Schema) and HTTP status checks validate
-              <strong>shape</strong>, not whether a tool observation may back a factual claim.
-              When a SQL query returns <code>[]</code>, Redis returns <code>nil</code>, DynamoDB returns
-              <code>{"Items": [], "Count": 0}</code>, Slack Web API returns HTTP <code>200</code> with
-              <code>{"ok": false, "error": "channel_not_found"}</code>, or GraphQL returns HTTP <code>200</code>
-              with <code>{"data": null, "errors": [...]}</code>, transport and type checks pass, and agents
-              hallucinate "not found" or "done".
+              An HTTP 200 tells you the request succeeded at the transport layer.
+              A schema can check that the body has the right types. A contract
+              says what you require before making a specific claim.
             </p>
             <p>
-              ResultSeal runs offline in Python (3.11+) with one runtime dependency (<code>pyyaml</code>),
-              zero network calls, and zero LLM-as-judge calls. You declare per-tool contracts specifying
-              required fields, source and target identity, freshness bounds, explicit
-              <code>not_found_sentinel</code> values, and effect evidence. Everything empty, partial,
-              stale, mismatched, errored, or unverified fails closed before it reaches the model.
+              For example, a Slack lookup can return an error object with HTTP 200.
+              A contract that requires a <code>channel</code> field blocks this
+              response because the field is missing. A contract with no required
+              fields could accept it.
+            </p>
+            <p>
+              <a href="?preset=slack_ok_false">Try the Slack response</a> or
+              <a href="https://github.com/sx4im/resultseal/blob/master/docs/specs/CONFIG_CONTRACT.md">read the contract reference</a>.
             </p>
           </div>
           <div class="problem-trace">
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">HTTP 200 envelope vs contract</span>
+                <span class="code-lang">Slack channel lookup</span>
               </div>
-              <pre><code># Passes Pydantic and HTTP 200 check:
+              <pre><code># The contract requires "channel"
 {"status_code": 200,
  "body": {"ok": false,
           "error": "channel_not_found"}}
@@ -188,36 +187,32 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
       </section>
 
       <section class="doc-section" id="comparison">
-        <h2>How ResultSeal fits alongside existing tools</h2>
+        <h2>Choose your check</h2>
         <div class="table-wrap">
-          <table class="doc-table comparison-table">
+          <table class="doc-table">
             <thead>
-              <tr>
-                <th>Tool / Layer</th>
-                <th>What it checks</th>
-                <th>ResultSeal complement</th>
-              </tr>
+              <tr><th>Question</th><th>What to supply</th><th>What a seal means</th></tr>
             </thead>
             <tbody>
               <tr>
-                <td data-label="Tool / Layer">Pydantic / Instructor</td>
-                <td data-label="What it checks">Type and schema structure on parsed objects</td>
-                <td data-label="ResultSeal complement">Blocks valid-typed empties (<code>[]</code>, <code>Items: []</code>), HTTP 200 error envelopes, and stale revisions.</td>
+                <td data-label="Question">Is this the right record?</td>
+                <td data-label="What to supply">Observed <code>source_ref</code> and <code>target_ref</code></td>
+                <td data-label="What a seal means">The labels match the contract. Your integration supplies the actual identity.</td>
               </tr>
               <tr>
-                <td data-label="Tool / Layer">Guardrails AI / NeMo Guardrails</td>
-                <td data-label="What it checks">LLM prose quality, PII, toxicity, dialogue rails</td>
-                <td data-label="ResultSeal complement">Runs offline before generation with <code>pyyaml</code> only and zero LLM calls.</td>
+                <td data-label="Question">Is it fresh enough?</td>
+                <td data-label="What to supply">The original timestamp or source revision</td>
+                <td data-label="What a seal means">The observation meets the configured age or version threshold.</td>
               </tr>
               <tr>
-                <td data-label="Tool / Layer">OpenAI <code>ToolOutputGuardrail</code></td>
-                <td data-label="What it checks">Framework callback hook attached to tools</td>
-                <td data-label="ResultSeal complement">Supplies deterministic 10-step fail-closed contract rules across 7 frameworks.</td>
+                <td data-label="Question">Is a record absent?</td>
+                <td data-label="What to supply">A <code>not_found</code> contract with a specific sentinel</td>
+                <td data-label="What a seal means">The response contains the declared absence signal and passes the other checks.</td>
               </tr>
               <tr>
-                <td data-label="Tool / Layer">MCP security hooks (e.g. prompt-injection scanners)</td>
-                <td data-label="What it checks">Malicious payloads, tool poisoning, command rules</td>
-                <td data-label="ResultSeal complement">Enforces tool-data completeness and protocol integrity via <code>PostToolUse</code> contracts; not a cryptographic receipt signer.</td>
+                <td data-label="Question">Did a write take effect?</td>
+                <td data-label="What to supply">An effect contract with <code>effect_evidence_required: true</code></td>
+                <td data-label="What a seal means">The result includes evidence references. Your integration must verify what those references point to.</td>
               </tr>
             </tbody>
           </table>
@@ -225,7 +220,7 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
       </section>
 
       <section class="doc-section" id="quickstart">
-        <h2>Quickstart: Python, CLI &amp; Claude Code / Codex Hook</h2>
+        <h2>Run ResultSeal locally</h2>
         <div class="tablist" role="tablist" aria-label="Quickstart environments">
           <button type="button" role="tab" class="tab-btn active" id="tab-python" aria-selected="true" aria-controls="panel-python" tabindex="0">Python</button>
           <button type="button" role="tab" class="tab-btn" id="tab-cli" aria-selected="false" aria-controls="panel-cli" tabindex="-1">CLI</button>
@@ -249,12 +244,12 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre><code id="code-pip">pip install resultseal</code></pre>
+              <pre><code id="code-pip">python -m pip install resultseal</code></pre>
             </div>
 
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">Python: fail-closed resultseal.seal()</span>
+                <span class="code-lang">Python · Inspect a decision</span>
                 <button type="button" class="copy-btn" data-copy-target="code-python">
                   <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="5" y="5" width="8" height="9" rx="1.5" />
@@ -277,16 +272,17 @@ contract = resultseal.load_contract({
     "target_ref": "customer:42",
 })
 
-# Raises BlockedObservation on [], HTTP 200 errors, or gaps
-payload = resultseal.seal(
-    {
-        "kind": "json",
-        "source_ref": "crm://customers",
-        "target_ref": "customer:42",
-        "body": [],
-    },
-    contract,
-)</code></pre>
+response = {
+    "kind": "json",
+    "source_ref": "crm://customers",
+    "target_ref": "customer:42",
+    "body": [],
+}
+result = resultseal.check(response, contract)
+print(result.decision, result.truth_state)
+print(result.reason_codes)
+# blocked empty
+# ('EMPTY_WITHOUT_NOT_FOUND_SENTINEL',)</code></pre>
             </div>
           </div>
         </div>
@@ -294,7 +290,7 @@ payload = resultseal.seal(
         <div id="panel-cli" class="tabpanel" role="tabpanel" aria-labelledby="tab-cli" hidden>
           <div class="code-panel">
             <div class="code-bar">
-              <span class="code-lang">Shell: self-contained resultseal check</span>
+              <span class="code-lang">Shell · Run a single check</span>
               <button type="button" class="copy-btn" data-copy-target="code-cli">
                 <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="5" y="5" width="8" height="9" rx="1.5" />
@@ -306,25 +302,20 @@ payload = resultseal.seal(
                 <span class="copy-label">Copy</span>
               </button>
             </div>
-            <pre><code id="code-cli">python -c '
-import json, pathlib
-pathlib.Path("/tmp/c.json").write_text(json.dumps({
-    "schema_version": "1",
-    "claim_type": "found",
-    "required_fields": ["customer_id"],
-    "freshness": {"mode": "not_required"},
-    "source_ref": "crm://db",
-    "target_ref": "customer:42",
-}))
-pathlib.Path("/tmp/r.json").write_text(json.dumps({
-    "kind": "json",
-    "source_ref": "crm://db",
-    "target_ref": "customer:42",
-    "body": [],
-}))
-'
-resultseal check /tmp/r.json --contract /tmp/c.json
-# exits 1 (blocked: EMPTY_WITHOUT_NOT_FOUND_SENTINEL)</code></pre>
+            <pre><code id="code-cli"># Run after installing ResultSeal
+workdir=$(mktemp -d)
+resultseal init --template github-issue \
+  --out "$workdir/contract.json"
+
+resultseal check - --contract "$workdir/contract.json" &lt;&lt;'JSON'
+{
+  "kind": "json",
+  "source_ref": "mcp://github",
+  "target_ref": "github:issue",
+  "body": []
+}
+JSON
+# Exit 1 means the empty result was blocked.</code></pre>
           </div>
         </div>
 
@@ -344,7 +335,10 @@ resultseal check /tmp/r.json --contract /tmp/c.json
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre><code id="code-hook-install">pipx install resultseal
+              <pre><code id="code-hook-install"># Use Python 3.11+ in an active virtual environment
+python3 -m pip install resultseal
+
+# Claude Code
 claude plugin marketplace add sx4im/resultseal
 claude plugin install resultseal@resultseal
 
@@ -354,8 +348,11 @@ codex plugin add resultseal@resultseal</code></pre>
             </div>
 
             <p class="hook-note">
-              Drop contracts under <code>.resultseal/contracts/&lt;tool_name&gt;.json</code> to block empty,
-              errored (<code>isError: true</code>), or incomplete MCP tool results automatically:
+              Save the contract below under the exact MCP tool name. In Codex,
+              review the hook in <code>/hooks</code>. A block replaces the tool
+              result in Codex. Claude Code shows the reason alongside the result.
+              Tools without a contract pass through.
+              <a href="https://github.com/sx4im/resultseal/tree/master/plugins/resultseal">Plugin setup and limits</a>
             </p>
 
             <div class="code-panel">
@@ -386,11 +383,12 @@ codex plugin add resultseal@resultseal</code></pre>
       </section>
 
       <section class="doc-section" id="fixtures">
-        <h2>Shipped backend failure fixtures (22)</h2>
+        <h2>Replay examples (22)</h2>
         <p>
-          Every fixture in
-          <a href="https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md" target="_blank" rel="noopener">FIXTURE_CATALOG.md</a>
-          embeds its own contract and replays deterministically via <code>resultseal replay fixtures/*.yaml</code>.
+          From a checkout, run <code>resultseal replay fixtures/</code> to compare each
+          case with its expected outcome. A blocked result can be a passing test.
+          The <a href="https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md">fixture catalog</a>
+          explains each case.
         </p>
         <div class="filter-bar">
           <div class="filter-group" role="group" aria-label="Filter fixtures by outcome">
@@ -523,7 +521,7 @@ codex plugin add resultseal@resultseal</code></pre>
               <tr data-outcome="rejected">
                 <td data-label="Fixture"><code>unsafe-input.yaml</code></td>
                 <td data-label="Backend / Scenario">Unsafe YAML tag or alias rejected before evaluation</td>
-                <td data-label="Outcome"><span class="outcome-badge outcome-blocked">rejected (exit 3)</span></td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-blocked">rejected before evaluation</span></td>
                 <td data-label="Playground"><span class="cli-replay-label">CLI replay</span></td>
               </tr>
               <tr data-outcome="blocked">
@@ -554,53 +552,62 @@ codex plugin add resultseal@resultseal</code></pre>
         <dl class="reason-grid">
           <div class="reason-item">
             <dt class="reason-code">NO_DISPATCH</dt>
-            <dd>No dispatch record: the tool was never shown to have run, so nothing it claims can be promoted.</dd>
+            <dd>There is no evidence that the tool returned a result.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">TRANSPORT_FAILED</dt>
-            <dd>Transport failure: a failed HTTP status or non-zero exit is transport evidence, never a domain answer such as <code>not_found</code>.</dd>
+            <dd>The HTTP status is outside 200–399 or the command exited with a nonzero code. Check the tool before inferring a domain answer.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">PARSE_FAILED</dt>
-            <dd>Parse failure: the payload could not be parsed, so there is no observation to evaluate.</dd>
+            <dd>The response could not be parsed in the expected format.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">PROTOCOL_CONFLICT</dt>
-            <dd>Protocol conflict: the tool reported an error (<code>isError: true</code>), so its content cannot be promoted as an answer.</dd>
+            <dd>The MCP tool reported <code>isError: true</code>. Treat the content as an error.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">EMPTY_WITHOUT_NOT_FOUND_SENTINEL</dt>
-            <dd>Empty is not not-found: without the contract's explicit <code>not_found_sentinel</code>, an empty result proves nothing about existence.</dd>
+            <dd>An empty result cannot establish absence. A <code>not_found</code> claim requires the configured sentinel.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">SOURCE_MISMATCH</dt>
-            <dd>Identity mismatch: the observation's <code>source_ref</code> differs from the contract.</dd>
+            <dd>The observation’s <code>source_ref</code> differs from the contract.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">TARGET_MISMATCH</dt>
-            <dd>Identity mismatch: the observation's <code>target_ref</code> differs from the contract.</dd>
+            <dd>The observation’s <code>target_ref</code> differs from the contract.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">STALE_OBSERVATION</dt>
-            <dd>Stale observation: the evidence is older than the contract's freshness requirement.</dd>
+            <dd>The timestamp is too old or in the future, or the required source version is missing or too low.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">SCHEMA_INVALID</dt>
-            <dd>Unusable input or timestamp: e.g., <code>max_age_seconds</code> freshness requires an offset-aware ISO-8601 <code>observed_at</code>.</dd>
+            <dd>Check the supplied fields. An age limit requires an ISO 8601 timestamp with a time zone.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">MISSING_REQUIRED_FIELD</dt>
-            <dd>Partial observation: the payload is missing top-level fields required by the contract or MCP <code>outputSchema</code>.</dd>
+            <dd>The observation lacks a required top-level field or a required source version.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">UNVERIFIED_EFFECT</dt>
-            <dd>Unverified effect: an <code>effect_observed</code> or <code>task_complete</code> claim needs <code>evidence_refs</code> proving the effect happened.</dd>
+            <dd>The effect contract requires <code>evidence_refs</code> and none were supplied.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">SEALED_WITH_REQUIRED_EVIDENCE</dt>
-            <dd>Sealed: every contract condition holds, so this observation may support the claim.</dd>
+            <dd>The result satisfies the declared conditions for this claim.</dd>
           </div>
         </dl>
+      </section>
+      <section class="doc-section" id="contribute">
+        <h2>Contribute a case</h2>
+        <p>
+          Seen a tool return something surprising? Use fictional data to
+          <a href="https://github.com/sx4im/resultseal/blob/master/CONTRIBUTING.md">write a replay fixture</a>
+          or <a href="https://github.com/sx4im/resultseal/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22">choose a good first issue</a>.
+          For help with a contract, <a href="https://github.com/sx4im/resultseal/discussions">ask in Discussions</a>.
+        </p>
       </section>
     </div>
   </main>
@@ -622,20 +629,11 @@ codex plugin add resultseal@resultseal</code></pre>
 
   <script src="playground.js"></script>
   <script>
-    const EXPLANATIONS = {
-      NO_DISPATCH: "No dispatch record: the tool was never shown to have run, so nothing it claims can be promoted.",
-      TRANSPORT_FAILED: "Transport failure: a failed status or non-zero exit is transport evidence, never a domain answer such as not-found.",
-      PARSE_FAILED: "Parse failure: the payload could not be parsed, so there is no observation to evaluate.",
-      PROTOCOL_CONFLICT: "Protocol conflict: the tool reported an error (isError: true), so its content cannot be promoted as an answer.",
-      EMPTY_WITHOUT_NOT_FOUND_SENTINEL: "Empty is not not-found: without the contract's explicit not-found sentinel, an empty result proves nothing about existence.",
-      SOURCE_MISMATCH: "Identity mismatch: the observation's source or target is not the one the contract is about.",
-      TARGET_MISMATCH: "Identity mismatch: the observation's source or target is not the one the contract is about.",
-      STALE_OBSERVATION: "Stale observation: the evidence is older than the contract's freshness requirement.",
-      SCHEMA_INVALID: "Unusable timestamp: max-age freshness needs an offset-aware ISO-8601 observed_at.",
-      MISSING_REQUIRED_FIELD: "Partial observation: the payload is missing fields the contract requires.",
-      UNVERIFIED_EFFECT: "Unverified effect: an effect claim needs evidence_refs proving the effect happened.",
-      SEALED_WITH_REQUIRED_EVIDENCE: "Sealed: every contract condition holds, so this observation may support the claim.",
-    };
+    const EXPLANATIONS = Object.fromEntries(
+      Array.from(document.querySelectorAll("#reason-codes dt"), (term) => [
+        term.textContent, term.nextElementSibling.textContent,
+      ])
+    );
 
     const rawInputEl = document.getElementById("rawInput");
     const contractInputEl = document.getElementById("contractInput");
@@ -668,9 +666,13 @@ codex plugin add resultseal@resultseal</code></pre>
       let raw;
       let contract;
       try {
-        raw = JSON.parse(rawText);
-        contract = JSON.parse(contractText);
+        raw = parseDocument(rawText);
+        contract = parseDocument(contractText);
       } catch (err) {
+        if (err.code === "LIMIT_EXCEEDED") {
+          showVerdict("blocked", "REJECTED", err.message, "resultseal check would exit 3 (LIMIT_EXCEEDED)");
+          return;
+        }
         showVerdict(
           "blocked",
           "INVALID JSON",
@@ -706,6 +708,12 @@ codex plugin add resultseal@resultseal</code></pre>
       });
       button.classList.add("active");
       button.setAttribute("aria-pressed", "true");
+      // Reveal a deep-linked scenario in the mobile strip without moving the page.
+      const bar = presetBar.getBoundingClientRect();
+      const selected = button.getBoundingClientRect();
+      if (selected.left < bar.left || selected.right > bar.right) {
+        presetBar.scrollLeft += selected.left - bar.left - (bar.width - selected.width) / 2;
+      }
       const preset = PRESETS[key];
       rawInputEl.value = JSON.stringify(preset.raw, null, 2);
       contractInputEl.value = JSON.stringify(preset.contract, null, 2);

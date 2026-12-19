@@ -26,14 +26,28 @@ from resultseal.errors import (
 from resultseal.limits import Limits, check_size, walk_bounds
 from resultseal.models import JsonValue
 
-_YAML_TAG_PREFIX = "tag:yaml.org,2002:"
+
+def read_bounded(path: Path, limits: Limits) -> bytes:
+    """Read one byte beyond the ceiling so loaders can detect oversized files."""
+    with path.open("rb") as stream:
+        return stream.read(max(0, limits.max_file_bytes + 1))
+
+
+def _json_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ParseFailedError("duplicate key in JSON object")
+    return obj
 
 
 def load_json(data: bytes, limits: Limits) -> JsonValue:
     check_size(len(data), limits)
     try:
         # json.loads returns Any by contract; walk_bounds validates shape.
-        doc = cast(JsonValue, json.loads(data, parse_constant=_reject_json_constant))
+        doc = cast(
+            JsonValue,
+            json.loads(data, parse_constant=_reject_json_constant, object_pairs_hook=_json_object),
+        )
     except ValueError as exc:
         # Includes syntax/encoding errors and the decoder's integer-conversion limit.
         raise ParseFailedError("input is not valid JSON", detail=str(exc)[:120]) from exc
@@ -47,6 +61,16 @@ def _reject_json_constant(value: str) -> None:
     raise ParseFailedError("non-finite constants are not valid JSON", detail=value)
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):  # type: ignore[misc]
+    """Keep SafeLoader's constructors, but reject keys that overwrite each other."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[object, object]:
+        mapping: dict[object, object] = super().construct_mapping(node, deep=deep)
+        if len(mapping) != len(node.value):
+            raise ParseFailedError("duplicate key in YAML mapping")
+        return mapping
+
+
 def load_yaml(data: bytes, limits: Limits) -> JsonValue:
     check_size(len(data), limits)
     try:
@@ -55,7 +79,7 @@ def load_yaml(data: bytes, limits: Limits) -> JsonValue:
         raise ParseFailedError("input is not valid UTF-8", detail=str(exc)[:120]) from exc
     _scan_events(text, limits)
     try:
-        doc: object = yaml.safe_load(text)
+        doc: object = yaml.load(text, Loader=_UniqueKeyLoader)
     except yaml.constructor.ConstructorError as exc:
         raise UnsafeInputError(
             "YAML document uses an unsupported construct",
@@ -63,7 +87,7 @@ def load_yaml(data: bytes, limits: Limits) -> JsonValue:
         ) from exc
     except yaml.YAMLError as exc:
         raise ParseFailedError("input is not valid YAML", detail=str(exc)[:120]) from exc
-    except (ValueError, LookupError, AttributeError) as exc:
+    except (ValueError, LookupError, AttributeError, OverflowError) as exc:
         # PyYAML's safe constructor raises bare builtins for explicitly tagged
         # scalars that do not parse under their tag (``!!int abc``,
         # ``!!bool maybe``, ``!!timestamp nope``).
@@ -129,8 +153,8 @@ def _scan_events(text: str, limits: Limits) -> None:
             if tag is None:
                 continue
             tag_text = str(tag)
-            if tag_text.startswith(_YAML_TAG_PREFIX) and tag_text in _ALLOWED_YAML_TAGS:
+            if tag_text in _ALLOWED_YAML_TAGS:
                 continue
             raise UnsafeInputError("custom YAML tags are not accepted", detail=tag_text[:80])
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError, OverflowError) as exc:
         raise ParseFailedError("input is not valid YAML", detail=str(exc)[:120]) from exc

@@ -1,49 +1,61 @@
 # ResultSeal plugin for Claude Code and Codex
 
-An MCP tool returns `[]`, and the agent tells you the customer does not
-exist. This plugin checks MCP tool results against per-tool contracts before
-the agent can state them as fact. It blocks results that are empty, carry
-`isError: true`, or lack fields the contract requires.
+An empty customer lookup does not prove that a customer is absent. ResultSeal
+checks MCP results against a contract you choose for each tool. The plugin
+includes a `PostToolUse` hook and a `resultseal-contracts` skill for writing
+contracts and explaining blocked results.
 
-It bundles:
-
-- a `PostToolUse` hook on every `mcp__*` tool, which runs ResultSeal on the
-  result when the project has a contract for that tool;
-- the `resultseal-contracts` skill, which teaches the agent to write and
-  validate those contracts and to explain a block.
+**A block changes what the agent sees after a tool runs.** Codex replaces
+the result with the reason. Claude Code shows the reason alongside the
+original result. The hook cannot prevent a tool call, undo its effects or
+guarantee the agent's answer. Tools without a contract pass through.
 
 ## Install
 
-The hook needs Python 3.11+ and either [uv](https://docs.astral.sh/uv/) or
-an installed `resultseal` package. With uv on `PATH`, the hook fetches the
-newest compatible `resultseal` release from PyPI on its first run and reuses
-uv's cache afterwards. To pin a version instead, install it yourself:
+The hook runs `python3` and requires Python 3.11 or later. For a local
+installation, activate a virtual environment, install the package and
+start your agent from that environment.
 
 ```bash
-pipx install resultseal        # or: uv tool install resultseal / pip install resultseal
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install 'resultseal>=0.4,<1'
 ```
 
-Claude Code:
+When testing a checkout, use `python3 -m pip install -e .` at the repository
+root to run the same code as the checkout. The hook uses the installed
+package's `check_mcp_result` implementation, so an older package can give
+different results.
+
+If `python3` cannot import the package, the hook looks for a `resultseal`
+command on `PATH` with a direct Python interpreter path in its first line.
+This includes typical `pipx` and `uv tool` installations. Otherwise, if
+[uv](https://docs.astral.sh/uv/) is on `PATH`, the hook runs
+`uv run --with 'resultseal>=0.4,<1'`, which can download packages from
+PyPI. Install the package in the hook's Python environment for offline use.
+
+### Claude Code
 
 ```bash
 claude plugin marketplace add sx4im/resultseal
 claude plugin install resultseal@resultseal
 ```
 
-Codex:
+### Codex
 
 ```bash
 codex plugin marketplace add sx4im/resultseal
 codex plugin add resultseal@resultseal
 ```
 
-Then open `/hooks` in a Codex session and trust the ResultSeal hook. Codex
-skips new or changed hooks until you review them.
+Open `/hooks` in Codex and review the ResultSeal hook. Codex skips new or
+changed hooks until you trust them.
 
 ## Guard a tool
 
-Create `.resultseal/contracts/<tool_name>.json` in the project, named after
-the full MCP tool name:
+Save this contract as `.resultseal/contracts/mcp__crm__get_customer.json`
+in your project. Replace the file name with the exact tool name from the
+host. The hook looks for `.json`, `.yaml`, then `.yml` in that order.
 
 ```json
 {
@@ -56,53 +68,64 @@ the full MCP tool name:
 }
 ```
 
-Saved as `.resultseal/contracts/mcp__crm__get_customer.json`, this contract
-makes the hook answer an empty `get_customer` result with:
+To check the contract and try a response locally, run these commands from
+the project directory.
 
-```text
-ResultSeal blocked this mcp__crm__get_customer result as empty
-(EMPTY_WITHOUT_NOT_FOUND_SENTINEL) under mcp__crm__get_customer.json. ...
+```bash
+resultseal validate .resultseal/contracts/mcp__crm__get_customer.json
+echo '{"kind":"mcp","source_ref":"mcp://crm","target_ref":"crm:customer","structuredContent":{}}' |
+  resultseal check - --contract .resultseal/contracts/mcp__crm__get_customer.json
 ```
 
-Codex replaces the tool result with that message. Claude Code shows it next
-to the result. Tools without a contract are not checked, and a sealed result
-passes through unchanged.
+Validation prints `valid (contract)`. The empty response exits with code
+`1` and reason `EMPTY_WITHOUT_NOT_FOUND_SENTINEL`. A guarded MCP call with
+the same empty result produces a block message containing that reason.
 
-You can also ask the agent: "add a ResultSeal contract for the
-`get_customer` tool".
-
-## What the hook checks
-
-| Result | Decision |
+| Result under this contract | Outcome |
 |---|---|
-| Empty content, `[]`, `{}` or `""` | blocked: `EMPTY_WITHOUT_NOT_FOUND_SENTINEL` |
-| `isError: true` | blocked: `PROTOCOL_CONFLICT` |
-| JSON or `structuredContent` missing a required field | blocked: `MISSING_REQUIRED_FIELD` |
-| The contract's `not_found_sentinel`, under a `not_found` contract | sealed |
-| An object with every required field | sealed |
+| Empty content, `[]`, `{}` or an empty string | `EMPTY_WITHOUT_NOT_FOUND_SENTINEL` |
+| `isError: true` | `PROTOCOL_CONFLICT` |
+| Object missing `name` or `customer_id` | `MISSING_REQUIRED_FIELD` |
+| `{"customer_id": "42", "name": "Ada"}` | Passes through unchanged |
 
-An MCP result carries no source version, observation time or evidence
-references, so keep `freshness` at `not_required` and use `found`,
-`read_complete` or `not_found` claims. `source_ref` and `target_ref` label
-the decision and are copied from the contract, so identity checks do not
-apply in hook mode. The hook uses the tool name for either one a contract
-omits; `resultseal validate` and `resultseal.seal` still require both. For
-identity checks, guard the tool in your own code with `resultseal.seal`.
+For an absence claim, use a separate `not_found` contract with a documented
+`not_found_sentinel`. Required fields must still be present. Field checks
+verify top-level key presence only. They cannot verify the value of a
+customer ID or infer the meaning of a service-specific error flag.
 
-If the contract is invalid, or the hook can neither import nor fetch
-`resultseal`, guarded tools are blocked with an explanation rather than
-passed through.
+## What the hook can verify
+
+The hook checks only what the host supplies in `tool_response`. It accepts
+MCP result objects, content blocks and strings. A flat `text` field takes
+precedence over content blocks. For a successful response without
+`structuredContent`, text starting with `{` or `[` must be valid JSON.
+The MCP helper also checks top-level fields listed in `outputSchema.required`.
+
+Standard MCP results often lack an observed source, target, timestamp and
+version. The helper preserves these fields when present on a result mapping.
+Otherwise, the source and target default to the contract's labels, and the
+observation time defaults to the time of the check. Those defaults cannot
+establish the real source, customer identity or age of cached data. The hook
+uses the tool name for any reference omitted from the contract. Include
+both references for `resultseal validate`.
+
+Use `freshness.mode` of `not_required` unless the tool supplies reliable
+metadata. For independent identity or freshness checks, pass observed
+metadata to `resultseal.seal` in your own code. The hook supplies no effect
+evidence, so keep it to `found`, `read_complete` and `not_found` claims.
+
+For a guarded tool, an invalid contract or a package loading failure produces
+a block with an explanation. Blocks also write one JSON decision or error
+event to standard error. A sealed result produces no hook output.
 
 ## Updates
 
-Turn on auto-update for the `resultseal` marketplace in Claude Code's
-`/plugin` menu, or update by hand:
+To update the plugin manually, run the commands for your host and restart
+the session.
 
 ```bash
 claude plugin marketplace update resultseal && claude plugin update resultseal@resultseal
 codex plugin marketplace upgrade resultseal && codex plugin add resultseal@resultseal
 ```
 
-Restart the session afterwards. The fetched `resultseal`
-package follows uv's cache; `uv cache clean resultseal` picks up a new
-release immediately.
+Update the Python package separately in the environment used by the hook.
