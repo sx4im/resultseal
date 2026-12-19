@@ -31,5 +31,5 @@ Important adapter rule: for `kind: "json"` and `kind: "http_json"`, put the resp
 - Adapters: https://github.com/sx4im/resultseal/blob/master/docs/specs/ADAPTERS.md
 - Promotion Rules: https://github.com/sx4im/resultseal/blob/master/docs/specs/PROMOTION_RULES.md
 - Error Codes: https://github.com/sx4im/resultseal/blob/master/docs/specs/ERROR_CODES.md
-- Fixture Catalog (21 cases): https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md
+- Fixture Catalog (22 cases): https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md
 - Plugin Guide: https://github.com/sx4im/resultseal/blob/master/plugins/resultseal/README.md

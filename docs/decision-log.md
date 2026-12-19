@@ -424,3 +424,13 @@ contract schema v1, offline/no-network guarantee, and single runtime dependency
 - **Version alignment**: Package (`_version.py`), Claude Code and Codex plugin
   manifests, and Pages JSON-LD metadata advance to `0.4.0`; the hook's `uv`
   requirement advances to `resultseal>=0.4,<1`.
+
+## D39 — 2026-12-15 — MCP adapter reads text from the `content` array
+
+A standard MCP `CallToolResult` carries its text in `content`, a list of typed
+blocks, not in a flat `text` key. The MCP adapter now joins the `text` of every
+`type: "text"` block with `"\n"` when `text` is absent, and uses the result as
+the payload and hashed content. Non-text blocks are ignored, a flat `text`
+still takes precedence, and an empty or text-free `content` array stays an
+empty observation. `isError: true` blocks as `PROTOCOL_CONFLICT` as before.
+The playground adapter mirrors the rule.
