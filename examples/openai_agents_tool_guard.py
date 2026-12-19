@@ -32,7 +32,7 @@ def guard_search_result(result: object) -> object:
 
 
 def tool_error(_context: object, error: Exception) -> str:
-    """Expose only the decision and reason codes from a blocked observation."""
+    """Expose only the truth state and reason codes from a blocked observation."""
     if isinstance(error, BlockedObservation):
         return str(error)
     return "An error occurred while running the tool."
@@ -54,10 +54,13 @@ def build_tool():
 if __name__ == "__main__":
     import asyncio
 
+    from agents import function_span
     from agents.tool_context import ToolContext
 
     tool = build_tool()
     context = ToolContext(
         context=None, tool_name=tool.name, tool_call_id="call_1", tool_arguments="{}"
     )
-    print(asyncio.run(tool.on_invoke_tool(context, context.tool_arguments)))
+    # Give the SDK a place to attach the tool error without exporting a trace.
+    with function_span(tool.name, disabled=True):
+        print(asyncio.run(tool.on_invoke_tool(context, context.tool_arguments)))
