@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.1] — 2026-12-19
+
+This patch adds two runnable examples and checks that the package, plugins
+and website advertise the same version. The core decision rules, CLI exit
+codes and runtime dependencies are unchanged from 0.5.0.
+
+- Run [the OpenAI Agents SDK example](https://github.com/sx4im/resultseal/blob/v0.5.1/examples/openai_agents_tool_guard.py)
+  without a model or API key. A blocked lookup returns its reason code.
+  Other exceptions return a generic message. The integration now runs
+  alongside the other seven frameworks in CI.
+- Try [the freshness example](https://github.com/sx4im/resultseal/blob/v0.5.1/examples/freshness_window.py)
+  to see why a record aged exactly 60 seconds passes a 60-second limit.
+  Older records and future timestamps are blocked. Thanks to @Dimpi79
+  for [#72](https://github.com/sx4im/resultseal/pull/72).
+
 ## [0.5.0] — 2026-12-19
 
 ### Upgrading from 0.4.0

@@ -293,7 +293,7 @@ def test_manifests_and_marketplaces_agree() -> None:
     claude = load(PLUGIN / ".claude-plugin" / "plugin.json")
     codex = load(PLUGIN / ".codex-plugin" / "plugin.json")
     assert claude["name"] == codex["name"] == "resultseal"
-    assert claude["version"] == codex["version"]
+    assert claude["version"] == codex["version"] == resultseal.__version__
 
     codex_market_path = REPO_ROOT / ".agents" / "plugins" / "marketplace.json"
     if not codex_market_path.exists():

@@ -73,6 +73,7 @@ def test_json_example_loads_at_runtime(example: Path) -> None:
         ("langchain_tool_guard.py", "guard_search_result"),
         ("langgraph_tool_guard.py", "guard_search_result"),
         ("llamaindex_tool_guard.py", "guard_search_result"),
+        ("openai_agents_tool_guard.py", "guard_search_result"),
         ("pydantic_ai_guard.py", "guard_customer_result"),
         ("smolagents_tool_guard.py", "guard_search_result"),
     ],
@@ -93,6 +94,19 @@ def test_autogen_tool_blocks_its_empty_database_result() -> None:
     namespace = runpy.run_path(str(EXAMPLES / "autogen_tool_guard.py"))
     with pytest.raises(namespace["BlockedObservation"], match="EMPTY_WITHOUT_NOT_FOUND_SENTINEL"):
         namespace["search_customer"]("customer 42")
+
+
+def test_openai_tool_explains_blocks_and_hides_internal_errors() -> None:
+    example = runpy.run_path(str(EXAMPLES / "openai_agents_tool_guard.py"))
+    tool_error = example["tool_error"]
+    with pytest.raises(example["BlockedObservation"]) as blocked:
+        example["guard_search_result"]([])
+    message = tool_error(None, blocked.value)
+    assert message == str(blocked.value)
+    assert "EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in message
+    assert tool_error(None, RuntimeError("internal detail")) == (
+        "An error occurred while running the tool."
+    )
 
 
 def test_langchain_example_docstring_documents_installation() -> None:

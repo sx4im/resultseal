@@ -32,6 +32,9 @@ jobs:
           - framework: LlamaIndex
             packages: llama-index-core
             script: llamaindex_tool_guard.py
+          - framework: OpenAI Agents SDK
+            packages: openai-agents
+            script: openai_agents_tool_guard.py
           - framework: CrewAI
             packages: crewai
             script: crewai_tool_guard.py
