@@ -20,9 +20,7 @@ Every evaluation produces a normalized decision record.
 ```
 
 `resultseal replay --format json` prints a record like the one above for
-every evaluated fixture. A `rejected` fixture is refused before evaluation,
-so it has no decision record; it prints
-`{"decision":"rejected","fixture":"<name>","reason_codes":["<CODE>"]}`.
+every evaluated fixture. A `rejected` fixture is refused before evaluation and therefore has no normalized decision record. Replay prints a separate rejection status record containing the fixture name and reason codes. This status record is not a decision record.
 
 The same record is available in-process as `resultseal.check(...).record()`.
 
@@ -40,8 +38,9 @@ Exit codes remain unchanged (`0` all matched, `1` mismatch, `2` invalid fixture,
 Rendered by `render_junit(outcomes)` using the Python standard library XML
 builder:
 
-- Root `<testsuites name="resultseal" tests="N" failures="M" errors="0">`.
-- Child `<testsuite name="resultseal.replay" tests="N" failures="M" errors="0">`.
+- Root `<testsuites name="resultseal" tests="N" failures="M" errors="E">`.
+- Child `<testsuite name="resultseal.replay" tests="N" failures="M" errors="E">`.
+- Mismatched fixtures are reported as failures. Invalid fixtures are reported as errors. Unsafe fixtures are also reported as errors.
 - One `<testcase classname="resultseal.replay" name="<fixture>">` per replayed
   fixture.
 - Mismatched fixtures include a child
@@ -56,7 +55,9 @@ Rendered by `render_sarif(outcomes, resultseal_version=...)` as canonical JSON:
 - `$schema`: `"https://json.schemastore.org/sarif-2.1.0.json"`
 - `version`: `"2.1.0"`
 - `runs`: single run with `tool.driver` (`name: "ResultSeal"`, `version`,
-  `informationUri`, and sorted `rules`) and `results`.
+  `informationUri`, and sorted `rules`) and `results`. Rules are generated
+  from the reason codes used by replay results, with `REPLAY_MISMATCH`
+  registered as a fallback when a mismatch has no reason code.
 - Matched fixtures emit zero results (`results: []` when all match).
 - Mismatched fixtures emit `level: "error"` entries with:
   - `ruleId`: first reason code, or `"REPLAY_MISMATCH"` if none.
