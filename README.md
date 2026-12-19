@@ -233,7 +233,7 @@ its docstring and run the file with Python.
 | LangChain | [`langchain_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/langchain_tool_guard.py) | `@tool` |
 | LangGraph | [`langgraph_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/langgraph_tool_guard.py) | `ToolNode` inside a `StateGraph` |
 | LlamaIndex | [`llamaindex_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/llamaindex_tool_guard.py) | `FunctionTool` |
-| OpenAI Agents SDK | [`openai_agents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/openai_agents_tool_guard.py) | `@function_tool` with a custom `failure_error_function` |
+| OpenAI Agents SDK | [`openai_agents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/openai_agents_tool_guard.py) | `@function_tool(failure_error_function=...)`, invoked offline with `ToolContext` |
 | CrewAI | [`crewai_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/crewai_tool_guard.py) | `crewai.tools.tool` |
 | Pydantic-AI | [`pydantic_ai_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/pydantic_ai_guard.py) | `@agent.tool_plain`, run offline with `TestModel` |
 | smolagents | [`smolagents_tool_guard.py`](https://github.com/sx4im/resultseal/blob/master/examples/smolagents_tool_guard.py) | `@tool` |

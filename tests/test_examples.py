@@ -149,3 +149,11 @@ def test_smolagents_example_docstring_documents_installation() -> None:
     doc = (EXAMPLES / "smolagents_tool_guard.py").read_text(encoding="utf-8")
     assert "Install ``smolagents``" in doc
     assert "from smolagents import tool" in doc
+
+
+def test_openai_agents_example_docstring_documents_installation() -> None:
+    """The example documents the optional OpenAI Agents SDK dependency."""
+    doc = runpy.run_path(str(EXAMPLES / "openai_agents_tool_guard.py"))["__doc__"]
+    assert "pip install openai-agents" in doc
+    assert "failure_error_function" in doc
+    assert "EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in doc

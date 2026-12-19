@@ -1,10 +1,12 @@
-"""Guard an OpenAI Agents SDK function tool before its result reaches the model.
+"""Guard an OpenAI Agents SDK tool result before it reaches the model.
 
-Install with ``pip install openai-agents``, then run
+Install the SDK with ``pip install openai-agents`` and run
 ``python examples/openai_agents_tool_guard.py``. This calls the tool directly,
-without an API key or model. For an empty lookup the model would see
-``observation blocked as empty: EMPTY_WITHOUT_NOT_FOUND_SENTINEL``. Other
-exceptions produce a generic message that omits internal details.
+without an API key or model. The guard also works without the optional SDK.
+
+The tool's ``failure_error_function`` forwards the block reason to the model.
+An empty lookup returns ``observation blocked as empty: EMPTY_WITHOUT_NOT_FOUND_SENTINEL``.
+Other exceptions keep the SDK's generic message so internal details stay private.
 """
 
 from __future__ import annotations

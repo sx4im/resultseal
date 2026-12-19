@@ -10,6 +10,8 @@ codes and runtime dependencies are unchanged from 0.5.0.
   without a model or API key. A blocked lookup returns its reason code.
   Other exceptions return a generic message. The integration now runs
   alongside the other seven frameworks in CI.
+  [#75](https://github.com/sx4im/resultseal/pull/75) adds a test for the
+  installation instructions and the message an agent receives.
 - Try [the freshness example](https://github.com/sx4im/resultseal/blob/v0.5.1/examples/freshness_window.py)
   to see why a record aged exactly 60 seconds passes a 60-second limit.
   Older records and future timestamps are blocked. Thanks to @Dimpi79
