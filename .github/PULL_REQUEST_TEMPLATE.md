@@ -1,33 +1,17 @@
-## What
+## What changed
 
-One line describing the change.
+What did you observe before the change, and what should a user see now?
+Link the relevant issue with `Closes #123` if this resolves it.
 
-## Failure mode addressed
+## Verification
 
-Closes #
+List commands and results, including any skipped checks. The
+[contributor guide](https://github.com/sx4im/resultseal/blob/master/CONTRIBUTING.md)
+covers installation and the full test commands.
 
-Or state the failure mode: what was promoted, blocked, classified, or reported incorrectly?
+- [ ] Added a regression test or fixture for a behavior change.
+- [ ] Checked that identical inputs and a pinned clock give the same decision and fingerprint.
+- [ ] Updated the relevant docs and the decision log for changed public rules.
+- [ ] Updated the catalog, playground rows and counts for any new fixture.
 
-## Tests
-
-- [ ] Regression test or fixture included
-
-## Determinism
-
-- [ ] Decisions stay deterministic given identical inputs and a pinned reference clock
-- [ ] Reports and fingerprints carry no wall-clock values
-
-## Gates
-
-Exact results from the documented commands:
-
-```
-ruff check .:
-mypy src:
-pytest:
-```
-
-## Docs
-
-- [ ] Relevant specs under `docs/specs/` updated if behavior changed
-- [ ] `docs/decision-log.md` entry added if a documented invariant changed
+Mark items that do not apply as N/A.

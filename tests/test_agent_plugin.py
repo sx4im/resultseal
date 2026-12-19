@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+import resultseal
 from resultseal.canonical import decision_fingerprint
+from resultseal.limits import Limits
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = REPO_ROOT / "plugins" / "resultseal"
@@ -104,6 +108,31 @@ def test_is_error_result_is_blocked(project: Path) -> None:
     assert "PROTOCOL_CONFLICT" in str(output["reason"])
 
 
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"text": ""}, "EMPTY_WITHOUT_NOT_FOUND_SENTINEL"),
+        ({"outputSchema": {"required": ["email"]}}, "MISSING_REQUIRED_FIELD"),
+        ({"isError": "true"}, "SCHEMA_INVALID"),
+        ({"source_ref": "mcp://other"}, "SOURCE_MISMATCH"),
+        ({"text": '{"customer_id":'}, "PARSE_FAILED"),
+    ],
+)
+def test_hook_preserves_mcp_checks(
+    project: Path, fields: dict[str, object], reason: str
+) -> None:
+    response = {"content": text_blocks({"customer_id": "42", "name": "Ada"}), **fields}
+    completed = run_hook_raw(project, response)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["decision"] == "block"
+    assert _parse_single_stderr_event(completed.stderr)["error_code"] == reason
+
+
+def test_hook_checks_flat_text_without_content_blocks(project: Path) -> None:
+    response = {"text": '{"customer_id":"42","name":"Ada"}'}
+    assert run_hook(project, response) == {}
+
+
 def test_plain_text_result_cannot_satisfy_required_fields(project: Path) -> None:
     output = run_hook(project, "No customer found")
     assert "MISSING_REQUIRED_FIELD" in str(output["reason"])
@@ -148,38 +177,71 @@ def run_hook_without_resultseal(project: Path, bin_dir: Path) -> subprocess.Comp
     )
 
 
-def test_missing_package_is_fetched_with_uv(project: Path, tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    calls = tmp_path / "uv-calls"
-    uv = bin_dir / "uv"
-    uv.write_text(
-        f'#!/bin/sh\necho "$@" >> {calls}\necho "$RESULTSEAL_HOOK_DELEGATED" >> {calls}\n'
-        'echo \'{"decision": "block", "reason": "from uv"}\'\n',
-        encoding="utf-8",
+def test_outdated_package_blocks_and_explains_the_upgrade(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(resultseal, "__version__", "0.4.0")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    event = {
+        "hook_event_name": "PostToolUse",
+        "cwd": str(project),
+        "tool_name": TOOL,
+        "tool_response": {"structuredContent": {"customer_id": "42", "name": "Ada"}},
+    }
+    assert runpy.run_path(str(HOOK))["main"](json.dumps(event)) == 0
+    captured = capsys.readouterr()
+    response = json.loads(captured.out)
+    assert response["decision"] == "block"
+    assert "resultseal>=0.5,<1" in response["reason"]
+    assert _parse_single_stderr_event(captured.err)["error_code"] == "HOOK_PACKAGE_INCOMPATIBLE"
+
+
+@pytest.fixture
+def uv_runner(monkeypatch: pytest.MonkeyPatch, project: Path) -> Mock:
+    # Isolate the process boundary so neither a shell nor a uv install is needed.
+    monkeypatch.setitem(sys.modules, "resultseal", None)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.delenv("RESULTSEAL_HOOK_DELEGATED", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: "uv" if name == "uv" else None)
+    runner = Mock()
+    monkeypatch.setattr(subprocess, "run", runner)
+    return runner
+
+
+def run_delegated_hook(project: Path) -> str:
+    event = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "cwd": str(project),
+            "tool_name": TOOL,
+            "tool_response": [],
+        }
     )
-    uv.chmod(0o755)
-    completed = run_hook_without_resultseal(project, bin_dir)
-    assert completed.returncode == 0, completed.stderr
-    assert json.loads(completed.stdout)["reason"] == "from uv"
-    args, delegated = calls.read_text(encoding="utf-8").splitlines()
-    assert args.startswith("run --quiet --no-project --with resultseal>=0.4,<1 python ")
-    assert args.endswith(str(HOOK))
-    assert delegated == "1"
+    assert runpy.run_path(str(HOOK))["main"](event) == 0
+    return event
 
 
-def test_failed_uv_fetch_blocks_instead_of_passing(project: Path, tmp_path: Path) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text("#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
-                  encoding="utf-8")
-    uv.chmod(0o755)
-    completed = run_hook_without_resultseal(project, bin_dir)
-    assert completed.returncode == 0, completed.stderr
-    output = json.loads(completed.stdout)
-    assert output["decision"] == "block"
-    assert "Failed to fetch resultseal" in output["reason"]
+def test_missing_package_is_fetched_with_uv(
+    project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reply = json.dumps({"decision": "block", "reason": "from uv"})
+    uv_runner.return_value = subprocess.CompletedProcess([], 0, stdout=reply, stderr="")
+    event = run_delegated_hook(project)
+    assert capsys.readouterr().out == reply
+    uv_runner.assert_called_once()
+    args, kwargs = uv_runner.call_args
+    assert args[0] == [
+        "uv",
+        "run",
+        "--quiet",
+        "--no-project",
+        "--with",
+        "resultseal>=0.5,<1",
+        "python",
+        str(HOOK),
+    ]
+    assert kwargs["input"] == event
+    assert kwargs["env"]["RESULTSEAL_HOOK_DELEGATED"] == "1"
 
 
 def test_missing_package_without_uv_blocks(project: Path, tmp_path: Path) -> None:
@@ -195,6 +257,14 @@ def test_invalid_contract_blocks_instead_of_passing(project: Path) -> None:
     output = run_hook(project, text_blocks({"customer_id": "42"}), "mcp__crm__broken")
     assert output["decision"] == "block"
     assert "could not evaluate" in str(output["reason"])
+
+
+def test_oversized_contract_blocks_even_when_the_prefix_is_valid_json(project: Path) -> None:
+    path = project / ".resultseal" / "contracts" / f"{TOOL}.json"
+    path.write_text(json.dumps(CONTRACT) + " " * Limits().max_file_bytes, encoding="utf-8")
+    output = run_hook(project, text_blocks({"customer_id": "42", "name": "Ada"}))
+    assert output["decision"] == "block"
+    assert "LIMIT_EXCEEDED" in str(output["reason"])
 
 
 @pytest.mark.parametrize(
@@ -230,8 +300,10 @@ def test_manifests_and_marketplaces_agree() -> None:
         pytest.skip("source archives exclude .agents/")
     claude_market = load(REPO_ROOT / ".claude-plugin" / "marketplace.json")
     codex_market = load(codex_market_path)
-    [claude_entry] = claude_market["plugins"]  # type: ignore[misc]
-    [codex_entry] = codex_market["plugins"]  # type: ignore[misc]
+    assert isinstance(claude_market["plugins"], list)
+    assert isinstance(codex_market["plugins"], list)
+    [claude_entry] = claude_market["plugins"]
+    [codex_entry] = codex_market["plugins"]
     assert claude_entry["name"] == codex_entry["name"] == "resultseal"
     assert (REPO_ROOT / claude_entry["source"]).resolve() == PLUGIN
     assert (REPO_ROOT / codex_entry["source"]["path"]).resolve() == PLUGIN
@@ -323,20 +395,17 @@ def test_missing_package_emits_fallback_stderr_error_event(
 
 
 def test_failed_uv_delegation_emits_fallback_stderr_error_event(
-    project: Path, tmp_path: Path
+    project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    uv = bin_dir / "uv"
-    uv.write_text(
-        "#!/bin/sh\necho 'error: Failed to fetch resultseal' >&2\nexit 2\n",
-        encoding="utf-8",
+    uv_runner.return_value = subprocess.CompletedProcess(
+        [], 2, stdout="", stderr="error: Failed to fetch resultseal"
     )
-    uv.chmod(0o755)
-    completed = run_hook_without_resultseal(project, bin_dir)
-    assert completed.returncode == 0
-    assert json.loads(completed.stdout)["decision"] == "block"
-    event = _parse_single_stderr_event(completed.stderr)
+    run_delegated_hook(project)
+    captured = capsys.readouterr()
+    response = json.loads(captured.out)
+    assert response["decision"] == "block"
+    assert "Failed to fetch resultseal" in response["reason"]
+    event = _parse_single_stderr_event(captured.err)
     assert event["event_type"] == "resultseal.error"
     assert event["decision"] == "blocked"
     assert event["tool_name"] == TOOL

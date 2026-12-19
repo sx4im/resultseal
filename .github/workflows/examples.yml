@@ -1,0 +1,65 @@
+name: Framework examples
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/examples.yml"
+      - "examples/*guard.py"
+      - "examples/customer_contract.json"
+      - "src/resultseal/_version.py"
+      - "src/resultseal/api.py"
+      - "src/resultseal/wrappers.py"
+
+permissions:
+  contents: read
+
+jobs:
+  example:
+    name: ${{ matrix.framework }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: LangChain
+            packages: langchain-core
+            script: langchain_tool_guard.py
+          - framework: LangGraph
+            packages: langgraph langchain-core
+            script: langgraph_tool_guard.py
+          - framework: LlamaIndex
+            packages: llama-index-core
+            script: llamaindex_tool_guard.py
+          - framework: CrewAI
+            packages: crewai
+            script: crewai_tool_guard.py
+          - framework: Pydantic AI
+            packages: pydantic-ai-slim
+            script: pydantic_ai_guard.py
+          - framework: smolagents
+            packages: smolagents
+            script: smolagents_tool_guard.py
+          - framework: AutoGen
+            packages: autogen-agentchat autogen-ext
+            script: autogen_tool_guard.py
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install ResultSeal and the optional framework
+        run: python -m pip install . ${{ matrix.packages }}
+      - name: Check that the example blocks an empty observation
+        env:
+          CREWAI_DISABLE_TELEMETRY: "true"
+          DO_NOT_TRACK: "1"
+          HF_HUB_OFFLINE: "1"
+          OTEL_SDK_DISABLED: "true"
+        run: |
+          output=$(python -I "examples/${{ matrix.script }}")
+          printf '%s\n' "$output"
+          grep -Fq 'EMPTY_WITHOUT_NOT_FOUND_SENTINEL' <<< "$output"

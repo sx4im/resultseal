@@ -1,68 +1,86 @@
-# Adapter and Normalization Contracts
+# Adapter inputs
 
-Adapters translate external result shapes into the common envelope. They do not decide truth merely from a protocol-level success.
+Use `resultseal.check(raw, contract)` with a mapping that describes the tool
+response. Include `source_ref` and `target_ref` from the actual call. Prefer
+an explicit `kind`. Without one, ResultSeal checks for MCP fields
+(`structuredContent`, `isError` or `outputSchema`), then command fields
+(`exit_code`, `stdout` or `stderr`), then `status_code`, and defaults to JSON.
 
-## HTTP/JSON adapter
+## JSON and HTTP
 
-Input fields may include status code, headers, body, request target, response target, parsed JSON, and observed timestamp. HTTP 2xx and 3xx responses may establish `transported` but never automatically establish `complete`, `not_found`, or `sealed`.
+This response works with the [customer contract](CONFIG_CONTRACT.md).
 
-## MCP-style adapter
+```json
+{
+  "kind": "http_json",
+  "status_code": 200,
+  "source_ref": "crm://customers",
+  "target_ref": "customer:42",
+  "body": {"customer_id": "42", "name": "Ada"}
+}
+```
 
-Recognize `structuredContent`, text content, `outputSchema`, and `isError`.
-Text content may arrive as a flat `text` string or, as in a standard MCP
-`CallToolResult`, in a `content` array. When `text` is absent and `content` is
-a list, the `text` of every block whose `type` is `"text"` is joined with
-`"\n"` and used as the payload and hashed content, exactly like a flat `text`.
-Other block types (image, audio, resource) are ignored, and a `content` array
-with no text block is empty. A flat `text` key, when present, wins and
-`content` is ignored.
-Check top-level fields listed in `outputSchema.required`; missing fields block
-at the completeness step as `partial` / `MISSING_REQUIRED_FIELD`, even if the
-contract's own `required_fields` list is empty. This adapter does not implement
-full JSON Schema validation (types, nested schemas or constraints). Preserve the
-distinction between structure and meaning. An empty structured object is not
-automatically not-found. An `isError` conflict produces a safe blocking state.
+For both `json` and `http_json`, put the payload in `body`. A missing body
+is empty. A nonempty string in `body` is parsed as JSON. Pass structured
+values directly when possible. See [a misplaced payload](../../fixtures/bare-json-payload.yaml).
 
-## Stdio/CLI adapter
+For HTTP, `status_code` must be an integer. Only 200–399 proceeds to body
+parsing. An HTTP 404 blocks as `TRANSPORT_FAILED`, even if the body describes
+a missing record. HTTP 200 with a nonempty error object needs a contract
+that requires fields specific to success. The adapter uses `response_target`,
+then `target_ref`, then `request_target`. Conflicting `response_target` and
+`target_ref` values cause a schema error.
 
-Capture exit code, stdout, stderr, command identity, and optional machine-readable output. A zero exit code establishes transport/process completion only. Missing stdout or an absent required field must remain `empty`, `partial`, or `unknown` according to the contract.
+## MCP
 
-## JSON adapter
+Use `kind: mcp` for a result containing only `content` or `text`. A supplied
+`isError` must be boolean. A true flag blocks promotion even when the
+payload resembles a success.
 
-A `kind: json` input must carry its payload under `body`, exactly like the
-HTTP adapter. Top-level input fields other than `body` are observation
-metadata, never the payload — an input with identity fields but no `body`
-is an *empty* observation and blocks as `EMPTY_WITHOUT_NOT_FOUND_SENTINEL`
-(see `fixtures/bare-json-payload.yaml`). This is the most common
-integration mistake: passing the payload object itself as the whole input.
+The raw adapter prefers non-null `structuredContent`. Otherwise it uses
+`text` if present, or joins text blocks from `content` with newlines.
+Image, audio and resource blocks contribute no text. The raw adapter keeps
+text as text. An optional `outputSchema` must be an object. Its `required`
+array lists top-level keys to check in structured content. ResultSeal checks
+only this subset of the [MCP output schema](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
+Use a schema validator for nested constraints and types.
 
-## Adapter invariants
+The Python helpers `check_mcp_result` and `seal_mcp_result` also handle
+SDK-like results and sequences of blocks. On a successful text response
+beginning with `{` or `[` after leading whitespace, they require valid
+bounded JSON and use the parsed object or array. They preserve source,
+target, timestamp and version supplied in a mapping. Explicit source or
+target arguments that contradict the mapping raise an error. Missing
+references default to contract labels, so pass actual identifiers when
+identity matters.
 
-Adapters must be deterministic, bounded, redaction-aware, and side-effect-free. They must not execute returned strings, follow URLs, load imports, invoke shells, or send data outside the process.
+## Command output, YAML and claims
 
-`observed_at` defaults to the injected reference clock only when the input
-omits it. A present value is kept: strings verbatim, unquoted YAML
-timestamps as ISO-8601, anything else is `SCHEMA_INVALID`. Substituting the
-clock for a present timestamp would make old evidence look fresh (D25).
-An explicit null is invalid; it does not count as an omitted timestamp.
+| Kind | Input and behavior |
+|---|---|
+| `stdio` | Provide an integer `exit_code` and `stdout`. A nonzero code blocks. At zero, use `output_format: json` to parse JSON text. A message in `stderr` cannot substitute for missing stdout. |
+| `yaml` | Supply a string in `value`. The restricted YAML loader rejects aliases, anchors and unsupported tags before evaluation. |
+| `claim_only` | A `claim` without a tool observation always blocks with `NO_DISPATCH`. |
 
-Nested JSON strings in `body` or JSON-formatted `stdout` use the safe JSON
-loader under default limits, as nested YAML already does. Bounds for the outer
-document can be customized through the Python API; nested document bounds
-remain the package defaults. NaN/Infinity constants are invalid JSON, and
-non-finite parsed numbers are rejected before evaluation.
-Strings and object keys must encode as UTF-8; unpaired Unicode surrogates are
-`SCHEMA_INVALID`. JSON decoder failures, including integer-conversion limits,
-are `PARSE_FAILED`. ResultSeal leaves the interpreter's numeric limits in place.
+## Shared fields and limits
 
-## Body-less success protocols (effect claims)
+Supply `observed_at` with a time zone for cached data. Only an omitted value
+defaults to the injected clock. An explicit null fails validation. YAML
+dates and timestamps become ISO 8601 strings. An age policy blocks a
+timestamp without an offset. Version policies read `source_version`.
 
-Some protocols report success with an empty body — an HTTP 204 DELETE is
-the canonical case. An empty observation can never support a claim, so an
-adapter that passes the emptiness through will always block as `EMPTY_WITHOUT_NOT_FOUND_SENTINEL` (`fixtures/empty-body-effect.yaml`). The
-correct pattern is to record the structural fact the exchange *did*
-produce — the HTTP status — as the payload, and reference it in
-`evidence_refs`; an `effect_observed` contract then seals on real
-evidence (`fixtures/effect-with-recorded-facts.yaml`). Never fabricate
-semantics; record facts.
+When omitted, `observation_id` and `tool_call_id` derive from a hash of the
+adapter's content. Use explicit IDs to distinguish identical calls. Use
+`evidence_refs` to record references your integration has verified.
 
+Nested JSON and YAML documents use [default limits](THREAT_MODEL.md) even
+if a Python caller changes the outer limits. The browser playground handles
+JSON. Use the CLI for YAML and fingerprinted records.
+
+## Empty responses to writes
+
+An [HTTP 204 with no body](../../fixtures/empty-body-effect.yaml) cannot
+support an effect claim by itself. If your integration records a status and
+a verified receipt, it can provide those [recorded facts](../../fixtures/effect-with-recorded-facts.yaml)
+as the payload and evidence. Limit the claim to what those facts establish.
+An accepted request can still be awaiting completion.

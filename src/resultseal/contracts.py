@@ -8,7 +8,7 @@ from pathlib import Path
 from resultseal.errors import ContractInvalidError, ParseFailedError
 from resultseal.limits import Limits, walk_bounds
 from resultseal.models import Contract
-from resultseal.safeio import load_json, load_yaml
+from resultseal.safeio import load_json, load_yaml, read_bounded
 
 _JSON_SUFFIXES = {".json"}
 _YAML_SUFFIXES = {".yaml", ".yml"}
@@ -39,7 +39,7 @@ def _read(
     path: Path, limits: Limits, loader: Callable[[bytes, Limits], object]
 ) -> object:
     try:
-        data = path.read_bytes()
+        data = read_bounded(path, limits)
     except OSError as exc:
         raise ParseFailedError(
             "contract file could not be read", detail=str(exc)[:120]

@@ -6,25 +6,25 @@ Tool-using agents and workflow systems often collapse transport status, parsed o
 
 ## Product promise
 
-ResultSeal gives developers a deterministic, framework-neutral way to decide whether a tool observation is eligible to support a downstream claim. It does not judge language quality or prove all real-world truth; it enforces explicit evidence-promotion rules at a tool-result boundary.
+ResultSeal gives developers a deterministic, framework-neutral way to decide whether a tool observation is eligible to support a downstream claim. It enforces the evidence requirements in a contract. The caller verifies the evidence source.
 
 ## Primary users
 
 The first users are developers building MCP servers, HTTP tools, CLI tools, coding-agent integrations, and workflow automations. They should be able to use ResultSeal without adopting an agent framework or sending data to a hosted service.
 
-## MVP features
+## Features
 
 | Feature | Required behavior |
 |---|---|
 | Typed observation envelope | Versioned, JSON-serializable representation separating transport and semantic truth. |
 | Pure promotion rules | Deterministic sealing decision with explicit reason codes. |
-| Three normalizers | Generic HTTP/JSON, MCP-style, and stdio/CLI inputs. |
+| Adapters | JSON, HTTP, YAML, MCP, command output and claims without dispatch evidence. |
 | Offline negative-test runner | Reproducible fixtures for empty, partial, stale, wrong-target, unverified, and valid results. |
-| CI-friendly CLI | Stable commands, exit codes, Markdown/JSON reports, no model or network dependency. |
+| CI-friendly CLI | Stable commands, exit codes, Markdown, JSON, JUnit and SARIF reports with no model or network dependency. |
 
 ## Success criteria
 
-A new user can install ResultSeal, run the empty-result fixture, see why `empty` cannot become `not_found`, run the explicit not-found fixture, and obtain a passing seal in under five minutes. All outputs are deterministic across repeated runs.
+A new user can install ResultSeal, try an empty lookup and obtain a seal for an explicit absence signal in under five minutes using the [README](../../README.md). Repeated checks with the same inputs, version and clock give identical decision records.
 
 ## Explicit non-goals
 

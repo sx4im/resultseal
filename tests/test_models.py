@@ -120,6 +120,19 @@ def test_envelope_metadata_is_immutable_mapping_proxy() -> None:
         e.metadata["key"] = "new_value"  # type: ignore[index]
 
 
+def test_metadata_is_a_snapshot_even_when_given_a_proxy() -> None:
+    original = {"protocol_conflict": True}
+    env = envelope(metadata=MappingProxyType(original))
+    original.clear()
+    assert env.metadata["protocol_conflict"] is True
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), (), set(), b"data"])
+def test_metadata_rejects_non_json_values(value: object) -> None:
+    with pytest.raises(SchemaInvalidError):
+        envelope(metadata={"value": value})
+
+
 def test_envelope_roundtrip_json() -> None:
     env = envelope(evidence_refs=("e1",), reason_codes=("SEALED_WITH_REQUIRED_EVIDENCE",))
     encoded = json.dumps(env.to_dict())
@@ -142,9 +155,9 @@ def test_envelope_rejects_unknown_field() -> None:
 
 
 def test_envelope_rejects_unknown_enum_string() -> None:
-    raw = envelope_kwargs()
+    raw = envelope().to_dict()
     raw["transport_state"] = "teleported"
-    with pytest.raises(SchemaInvalidError):
+    with pytest.raises(SchemaInvalidError, match="transport_state"):
         ObservationEnvelope.from_dict(raw)
 
 

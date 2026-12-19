@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "resultseal"
 dynamic = ["version"]
-description = "Deterministic Python validation for AI-agent and MCP tool results — block empty [], HTTP 200 errors, stale cache, and partial responses"
+description = "Check AI agent and MCP tool results against explicit contracts for completeness, identity, freshness and evidence"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -81,7 +81,16 @@ path = "src/resultseal/_version.py"
 packages = ["src/resultseal"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/.agents", "/.claude", "/.codex", "/.mcp.json", "/.ignore", "/AGENTS.md"]
+exclude = [
+  "/.agents",
+  "/.claude",
+  "/.codex",
+  "/.ignore",
+  "/.impeccable",
+  "/.mcp.json",
+  "/AGENTS.md",
+  "/graft",
+]
 
 [tool.pytest.ini_options]
 addopts = "-q"

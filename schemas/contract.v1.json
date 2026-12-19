@@ -10,12 +10,31 @@
     "schema_version": {"const": "1"},
     "claim_type": {"enum": ["found", "not_found", "read_complete", "effect_observed", "task_complete"]},
     "required_fields": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 256}},
-    "freshness": {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"enum": ["not_required", "source_version", "max_age_seconds"]}, "max_age_seconds": {"type": ["integer", "null"], "minimum": 0, "maximum": 31536000}}},
-    "min_source_version": {"type": ["string", "null"], "maxLength": 256},
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {"enum": ["not_required", "source_version", "max_age_seconds"]},
+        "max_age_seconds": {"type": ["integer", "null"], "minimum": 0, "maximum": 31536000}
+      },
+      "if": {"properties": {"mode": {"const": "max_age_seconds"}}},
+      "then": {
+        "required": ["max_age_seconds"],
+        "properties": {"max_age_seconds": {"type": "integer"}}
+      },
+      "else": {"properties": {"max_age_seconds": {"type": "null"}}}
+    },
+    "min_source_version": {"type": ["string", "null"], "minLength": 1, "maxLength": 256},
     "source_ref": {"type": "string", "minLength": 1, "maxLength": 1024},
     "target_ref": {"type": "string", "minLength": 1, "maxLength": 1024},
-    "not_found_sentinel": {"type": ["string", "null"], "maxLength": 256},
+    "not_found_sentinel": {"type": ["string", "null"], "minLength": 1, "maxLength": 256},
     "effect_evidence_required": {"type": "boolean"}
+  },
+  "if": {"properties": {"freshness": {"properties": {"mode": {"const": "source_version"}}}}},
+  "then": {
+    "required": ["min_source_version"],
+    "properties": {"min_source_version": {"type": "string"}}
   }
 }
 

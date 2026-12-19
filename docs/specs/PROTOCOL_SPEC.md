@@ -12,8 +12,8 @@
 | `empty` | No usable observation was returned and no explicit not-found proof exists. |
 | `not_found` | The source returned an explicit contract-approved absence sentinel. |
 | `partial` | Some fields arrived but required fields are missing. |
-| `stale` | The observation is older than the contract permits. |
-| `source_mismatch` | Source, target, or query identity does not match the request. |
+| `stale` | The version is too old or the timestamp falls outside the permitted interval. |
+| `source_mismatch` | Source or target differs from the contract. |
 | `unverified_effect` | A write response claims success but lacks required effect evidence. |
 | `transport_error` | The transport layer reported failure. |
 | `parse_error` | The response could not be parsed under the contract. |
@@ -30,5 +30,5 @@ Promotion is monotonic toward caution. A result may move from raw to normalized,
 
 ## Claim classes
 
-MVP claim classes are `found`, `not_found`, `read_complete`, `effect_observed`, and `task_complete`. Each claim class defines required fields and permitted source/evidence rules in a contract. Claims not declared in a contract must be rejected as `unknown`.
+Version 1 accepts `found`, `not_found`, `read_complete`, `effect_observed`, and `task_complete`. The contract declares one claim and the checks it requires. The loader rejects unsupported claim names before evaluation. See the [promotion rules](PROMOTION_RULES.md) for final decision and truth-state pairs.
 

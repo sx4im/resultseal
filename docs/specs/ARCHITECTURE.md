@@ -12,7 +12,7 @@ ObservationEnvelope
       v
 pure promotion rules <----- Contract
       |
-      +---- sealed / blocked / unknown
+      +---- sealed / blocked
       |
       v
 deterministic report and stable CLI exit code
@@ -23,19 +23,19 @@ deterministic report and stable CLI exit code
 | Module | Responsibility | Must not do |
 |---|---|---|
 | `models.py` | Typed enums and immutable envelope models | Perform I/O or policy decisions |
-| `normalize.py` | Convert HTTP, MCP, and stdio inputs | Declare semantic success merely from transport status |
+| `normalize.py` | Normalize [supported inputs](ADAPTERS.md) | Declare semantic success merely from transport status |
 | `rules.py` | Pure promotion and reason-code logic | Call network services or models |
 | `contracts.py` | Load and validate declarative contracts | Evaluate arbitrary expressions |
 | `fixtures.py` | Safe bounded fixture loading | Follow imports, URLs, or code |
 | `report.py` | Stable JSON, Markdown, JUnit XML, SARIF 2.1.0, and structured decision/error events | Add nondeterministic timestamps by default |
-| `api.py` | In-process entrypoint: `check`, `seal`, `load_contract` | Diverge from the CLI pipeline or raise on a blocked decision from `check` |
-| `wrappers.py` | Zero-dependency drop-in tool decorator (`seal_tool`) and MCP helpers (`mcp_adapter_input`, `check_mcp_result`, `seal_mcp_result`) | Import agent frameworks/MCP SDKs or bypass the `check`/`seal` pipeline |
+| `api.py` | In-process functions `check`, `seal`, `load_contract` | Diverge from the CLI pipeline or raise on a blocked decision from `check` |
+| `wrappers.py` | Tool decorator (`seal_tool`) and MCP helpers (`mcp_adapter_input`, `check_mcp_result`, `seal_mcp_result`) | Import agent frameworks/MCP SDKs or bypass the `check`/`seal` pipeline |
 | `scaffold.py` | Pure-data contract templates, fail-closed sample inference, and path-safe writing for `resultseal init` | Infer contracts from errored/empty samples or write outside allowed paths |
 | `cli.py` | User-facing commands and exit codes | Hide failures or swallow exceptions |
 
 ## Data flow invariant
 
-Every result starts as untrusted raw input. Normalization may establish structural facts. Only the pure rules engine may determine eligibility. A `sealed` result must contain the reason and evidence references that made it eligible. A model-generated claim is metadata only.
+Every result starts as untrusted raw input. Normalization may establish structural facts. Only the pure rules engine may determine eligibility. The decision is `sealed` or `blocked`. The truth state can be `unknown` on a blocked result. An invalid input can fail before either decision exists. A model-generated claim alone cannot establish a fact.
 
 ## Dependency policy
 

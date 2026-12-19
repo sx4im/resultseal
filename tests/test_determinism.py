@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -48,6 +49,6 @@ def test_fingerprints_differ_across_fixtures() -> None:
     for path in sorted(FIXTURES.glob("*.yaml")):
         if path.name == "unsafe-input.yaml":
             continue
-        record = _record_for(path)
-        assert record not in seen, f"{path.name} collides with {seen[record].name}"
-        seen[record] = path
+        fingerprint = json.loads(_record_for(path))["deterministic_fingerprint"]
+        assert fingerprint not in seen, f"{path.name} duplicates {seen[fingerprint].name}"
+        seen[fingerprint] = path

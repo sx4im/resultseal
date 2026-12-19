@@ -13,8 +13,8 @@ Commands and stable exit codes (CLI_CONTRACT.md):
 
 Errors print as ``resultseal: CODE: message`` on stderr and are never
 swallowed. The CLI accepts data only — no expressions, URLs, imports, or
-shell fragments. Wall-clock time is consulted only here (for the injected
-reference clock); reports never carry it.
+shell fragments. Markdown can show the reference clock. Decision records
+and CI reports omit it.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from resultseal.errors import (
 from resultseal.fixtures import FixtureBundle, expectation_matches, load_fixture_file
 from resultseal.limits import Limits
 from resultseal.models import Contract, Decision, JsonValue
-from resultseal.normalize import Normalization, infer_kind, normalize
+from resultseal.normalize import Normalization, normalize
 from resultseal.report import (
     ReplayOutcome,
     build_record,
@@ -48,7 +48,7 @@ from resultseal.report import (
     with_fingerprint,
 )
 from resultseal.rules import Evaluation, ReferenceClock, evaluate, format_clock
-from resultseal.safeio import load_json, load_yaml
+from resultseal.safeio import load_json, load_yaml, read_bounded
 from resultseal.scaffold import (
     default_contract_path,
     get_template,
@@ -257,19 +257,19 @@ def _parse_now(raw: str | None) -> ReferenceClock:
     text = raw.strip()
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError as exc:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return ReferenceClock(now=parsed.astimezone(UTC))
+    except (ValueError, OverflowError) as exc:
         raise InvalidArgumentError(
-            "--now must be an ISO-8601 timestamp", detail=raw
+            "--now must be an ISO-8601 timestamp representable in UTC", detail=raw
         ) from exc
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return ReferenceClock(now=parsed)
 
 
 def _read_document(path_text: str) -> tuple[Path, object]:
     path = Path(path_text)
     try:
-        data = path.read_bytes()
+        data = read_bounded(path, _LIMITS)
     except OSError as exc:
         raise ParseFailedError("file could not be read", detail=str(exc)[:120]) from exc
     if path.suffix.lower() in (".yaml", ".yml"):
@@ -334,9 +334,7 @@ def _load_contract(path_text: str) -> Contract:
 def _normalize_and_evaluate(
     raw: dict[str, JsonValue], contract: Contract, clock: ReferenceClock
 ) -> tuple[Normalization, Evaluation]:
-    if "kind" not in raw:
-        raw = {"kind": infer_kind(raw), **raw}
-    normalization: Normalization = normalize(raw, clock)
+    normalization = normalize(raw, clock)
     evaluation = evaluate(normalization.envelope, normalization.payload, contract, clock)
     return normalization, evaluation
 
@@ -369,13 +367,15 @@ def _emit(
         print(render_json(stamped))
         return
     env = normalization.envelope
-    # Echo identity through the (possibly redacted) record so secrets do
-    # not leak into the human-readable sections.
+    # Markdown also shows identity fields outside the fingerprinted record.
+    identity = redact_record(
+        {"tool_name": env.tool_name, "target_ref": env.target_ref}, redactions
+    )
     report = render_markdown(
         stamped,
         input_summary=(
-            f"tool={env.tool_name} source={stamped['source_ref']} "
-            f"target={env.target_ref} evidence={stamped['evidence_refs']}"
+            f"tool={identity['tool_name']} source={stamped['source_ref']} "
+            f"target={identity['target_ref']} evidence={stamped['evidence_refs']}"
         ),
         normalized_state=(
             f"transport={env.transport_state.value} "
@@ -469,14 +469,14 @@ def _replay_one(
 ) -> ReplayOutcome:
     """Replay one fixture and return its structured outcome."""
     bundle = load_fixture_file(Path(path_text), _LIMITS)
+    if not bundle.requires_contract():
+        return _replay_rejection(bundle, path_text, fmt, clock, redactions)
     contract = bundle.contract
     if contract is None:
-        if bundle.expected.decision_literal != "rejected":
-            raise SchemaInvalidError(
-                "fixture has no embedded contract and cannot be replayed",
-                detail=path_text,
-            )
-        return _replay_rejection(bundle, path_text, fmt, clock)
+        raise SchemaInvalidError(
+            "fixture has no embedded contract and cannot be replayed",
+            detail=path_text,
+        )
     raw = dict(bundle.raw_input)
     normalization, evaluation = _normalize_and_evaluate(raw, contract, clock)
 
@@ -523,7 +523,7 @@ def _replay_one(
 
 
 def _replay_rejection(
-    bundle: FixtureBundle, path_text: str, fmt: str, clock: ReferenceClock
+    bundle: FixtureBundle, path_text: str, fmt: str, clock: ReferenceClock, redactions: list[str]
 ) -> ReplayOutcome:
     """A ``rejected`` fixture matches when input preparation refuses it.
 
@@ -532,62 +532,72 @@ def _replay_rejection(
     aborting the run. Expected reason codes match the raised code or any
     code it specializes (``LIMIT_EXCEEDED`` satisfies ``UNSAFE_INPUT``).
     """
+    expected_truth = bundle.expected.truth_state
+    expected_codes = bundle.expected.reason_codes
+    expected = f"rejected ({', '.join(expected_codes)})" if expected_codes else "rejected"
+    if expected_truth is not None:
+        expected = f"{expected_truth.value}/{expected}"
+    codes: tuple[str, ...]
     try:
         normalize(dict(bundle.raw_input), clock)
     except ResultSealError as exc:
         lineage = {
             cls.code for cls in type(exc).__mro__ if issubclass(cls, ResultSealError)
         }
-        matched = all(code in lineage for code in bundle.expected.reason_codes)
-        if fmt == "json":
-            print(
-                render_json(
-                    {"decision": "rejected", "fixture": bundle.name, "reason_codes": [exc.code]}
-                )
-            )
-        elif fmt == "md":
-            verdict = "MATCH" if matched else "MISMATCH"
-            print(f"{_color_verdict(verdict)}: {bundle.name} -> rejected ({exc.code})")
-            if not matched:
-                print(f"  expected codes={list(bundle.expected.reason_codes)}")
-                print(f"  actual:   {exc}")
-        expected_str = "rejected"
-        if bundle.expected.reason_codes:
-            expected_str = f"{expected_str} ({', '.join(bundle.expected.reason_codes)})"
-        return ReplayOutcome(
-            fixture=bundle.name,
-            path=path_text,
-            matched=matched,
-            expected=expected_str,
-            actual=f"rejected ({exc.code})",
-            reason_codes=(exc.code,),
-            fingerprint=None,
-        )
-    raise SchemaInvalidError(
-        "fixture expected rejection but its input prepared cleanly", detail=path_text
+        # Preparation failure produces no truth state, even when the codes match.
+        matched = expected_truth is None and all(code in lineage for code in expected_codes)
+        codes = (exc.code,)
+        actual = f"rejected ({exc.code})"
+    else:
+        # The fixture tests preparation only. No evaluation has occurred.
+        matched = False
+        codes = ()
+        actual = "prepared"
+
+    if fmt == "json":
+        record: dict[str, JsonValue] = {
+            "decision": "rejected" if codes else None,
+            "fixture": bundle.name,
+            "reason_codes": list(codes),
+        }
+        print(render_json(redact_record(record, redactions)))
+    elif fmt == "md":
+        verdict = "MATCH" if matched else "MISMATCH"
+        print(f"{_color_verdict(verdict)}: {bundle.name} -> {actual}")
+        if not matched:
+            print(f"  expected: {expected}")
+    return ReplayOutcome(
+        fixture=bundle.name,
+        path=path_text,
+        matched=matched,
+        expected=expected,
+        actual=actual,
+        reason_codes=codes,
     )
+
+
+def _fixture_paths(fixture: str) -> list[str]:
+    path = Path(fixture)
+    try:
+        if not path.is_dir():
+            return [fixture]
+        children = sorted(
+            str(child) for child in path.iterdir()
+            if child.suffix.lower() in {".yaml", ".yml"} and child.is_file()
+        )
+    except OSError as exc:
+        raise ParseFailedError("fixture path could not be read", detail=str(exc)[:120]) from exc
+    if not children:
+        raise InvalidArgumentError("fixture directory contains no YAML files", detail=fixture)
+    return children
 
 
 def _run_replay(args: argparse.Namespace) -> int:
     clock = _parse_now(args.now)
-    fixture_paths: list[str] = []
-    for fixture in args.fixtures:
-        path = Path(fixture)
-        if path.is_dir():
-            children = sorted(
-                child for child in path.iterdir()
-                if child.is_file() and child.suffix in {".yaml", ".yml"}
-            )
-            if not children:
-                raise InvalidArgumentError(
-                    "fixture directory contains no YAML files", detail=fixture
-                )
-            fixture_paths.extend(str(child) for child in children)
-        else:
-            fixture_paths.append(fixture)
     outcomes = [
         _replay_one(fixture_path, args.format, clock, args.redact)
-        for fixture_path in fixture_paths
+        for fixture in args.fixtures
+        for fixture_path in _fixture_paths(fixture)
     ]
     matched_count = sum(1 for outcome in outcomes if outcome.matched)
     total = len(outcomes)

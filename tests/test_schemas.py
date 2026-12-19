@@ -10,6 +10,8 @@ import jsonschema
 import pytest
 import yaml
 
+from resultseal.errors import ContractInvalidError, SchemaInvalidError
+from resultseal.models import Contract, ObservationEnvelope
 from resultseal.normalize import normalize
 from resultseal.rules import ReferenceClock
 from resultseal.scaffold import infer_contract, list_templates, render_template
@@ -54,8 +56,67 @@ def test_contract_schema_has_min_source_version() -> None:
     schema = _load_schema("contract.v1.json")
     assert schema["properties"]["min_source_version"] == {
         "type": ["string", "null"],
+        "minLength": 1,
         "maxLength": 256,
     }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"freshness": {"mode": "source_version"}},
+        {"freshness": {"mode": "source_version"}, "min_source_version": None},
+        {"freshness": {"mode": "max_age_seconds"}},
+        {"freshness": {"mode": "max_age_seconds", "max_age_seconds": None}},
+        {"freshness": {"mode": "not_required", "max_age_seconds": 1}},
+        {"min_source_version": ""},
+        {"not_found_sentinel": ""},
+    ],
+)
+def test_contract_schema_rejects_invalid_settings_like_the_model(change: dict[str, object]) -> None:
+    raw = {
+        "schema_version": "1",
+        "claim_type": "found",
+        "required_fields": [],
+        "freshness": {"mode": "not_required"},
+        "source_ref": "s",
+        "target_ref": "t",
+        **change,
+    }
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(raw, _load_schema("contract.v1.json"))
+    with pytest.raises(ContractInvalidError):
+        Contract.from_dict(raw)
+
+
+def test_envelope_round_trip_without_optional_fields() -> None:
+    envelope = normalize({"body": {}, "source_ref": "s", "target_ref": "t"}, CLOCK).envelope
+    raw = {key: value for key, value in envelope.to_dict().items() if key in ENVELOPE_REQUIRED}
+    jsonschema.validate(raw, _load_schema("observation-envelope.v1.json"))
+    restored = ObservationEnvelope.from_dict(raw)
+    assert restored.metadata == {}
+    assert restored.source_version is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"metadata": None},
+        {"evidence_refs": None},
+        {"reason_codes": None},
+        {"reason_codes": ["X" * 65]},
+        {"evidence_refs": [" \n"]},
+        {"source_version": ""},
+        {"observed_at": "x" * 65},
+    ],
+)
+def test_envelope_schema_rejects_invalid_fields_like_the_model(change: dict[str, object]) -> None:
+    envelope = normalize({"body": {}, "source_ref": "s", "target_ref": "t"}, CLOCK).envelope
+    raw = {**envelope.to_dict(), **change}
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(raw, _load_schema("observation-envelope.v1.json"))
+    with pytest.raises(SchemaInvalidError):
+        ObservationEnvelope.from_dict(raw)
 
 
 @pytest.mark.parametrize(

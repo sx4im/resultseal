@@ -6,7 +6,7 @@ Every evaluation produces a normalized decision record.
 
 ```json
 {
-  "resultseal_version": "0.2.0",
+  "resultseal_version": "0.5.0",
   "decision": "blocked",
   "truth_state": "empty",
   "claim_type": "not_found",
@@ -20,25 +20,38 @@ Every evaluation produces a normalized decision record.
 ```
 
 `resultseal replay --format json` prints a record like the one above for
-every evaluated fixture. A `rejected` fixture is refused before evaluation,
-so it has no decision record; it prints
-`{"decision":"rejected","fixture":"<name>","reason_codes":["<CODE>"]}`.
+every evaluated fixture. The same record is available in-process as
+`resultseal.check(...).record()`. The fingerprint covers the canonical JSON
+of the displayed record, excluding the fingerprint itself. It identifies
+the decision record. The payload and the full contract are outside its scope.
 
-The same record is available in-process as `resultseal.check(...).record()`.
+A fixture expecting rejection has no evaluated record or fingerprint.
+A rejection produces `{"decision":"rejected","fixture":"<name>","reason_codes":["<CODE>"]}`.
+Unexpectedly successful preparation produces
+`{"decision":null,"fixture":"<name>","reason_codes":[]}` and counts as a mismatch.
 
-Markdown reports must be readable by a developer in a terminal. JSON reports must be machine-consumable and stable across replay. Never include raw secrets or unrestricted payloads in reports.
+## Redaction
+
+Use `--redact source_ref --redact evidence_refs` to replace named top-level
+record fields with `[REDACTED]` before fingerprinting. `check --format md`
+also honors `--redact tool_name` and `--redact target_ref` in the input summary.
+The report includes the reference clock. Pin `--now` for repeatable output.
+
+Keep sensitive values out of names, paths, metadata and diagnostics. Redaction
+does not scrub arbitrary message text, CI fixture labels or artifact paths.
 
 ## Replay CI Formats
 
 `resultseal replay` supports two CI-native output formats in addition to `md`
-and `json`. Both omit wall-clock timestamps and are byte-identical across runs.
-Exit codes remain unchanged (`0` all matched, `1` mismatch, `2` invalid fixture,
-`3` unsafe fixture).
+and `json`. Both omit wall-clock timestamps and are reproducible for the same
+fixtures, paths, version and clock. Replay exits 0 for a match and 1 for a
+mismatch. An invalid or unsafe fixture document stops the run with exit 2
+or 3 and a diagnostic on stderr. Neither CI format emits a partial report.
 
 ### JUnit XML (`--format junit`)
 
-Rendered by `render_junit(outcomes)` using the Python standard library XML
-builder:
+`render_junit` replaces characters outside XML 1.0’s allowed range with
+U+FFFD in the serialized XML. The original decision record stays unchanged.
 
 - Root `<testsuites name="resultseal" tests="N" failures="M" errors="0">`.
 - Child `<testsuite name="resultseal.replay" tests="N" failures="M" errors="0">`.
@@ -51,12 +64,13 @@ builder:
 
 ### SARIF 2.1.0 (`--format sarif`)
 
-Rendered by `render_sarif(outcomes, resultseal_version=...)` as canonical JSON:
+The SARIF document uses canonical JSON.
 
 - `$schema`: `"https://json.schemastore.org/sarif-2.1.0.json"`
 - `version`: `"2.1.0"`
 - `runs`: single run with `tool.driver` (`name: "ResultSeal"`, `version`,
-  `informationUri`, and sorted `rules`) and `results`.
+  `informationUri`, and sorted `rules`) and `results`. Rules are the distinct
+  rule IDs used by mismatches.
 - Matched fixtures emit zero results (`results: []` when all match).
 - Mismatched fixtures emit `level: "error"` entries with:
   - `ruleId`: first reason code, or `"REPLAY_MISMATCH"` if none.
@@ -67,14 +81,15 @@ Rendered by `render_sarif(outcomes, resultseal_version=...)` as canonical JSON:
 
 ## Structured JSON Events
 
-Structured events provide compact, single-line, canonical JSON telemetry for
-logs and hooks without raw payloads, secrets, or wall-clock timestamps.
+Structured events are single-line canonical JSON for logs and hooks.
+They omit raw payloads and timestamps. Keep secrets out of identifiers
+and diagnostic messages.
 
 ### Decision Event (`resultseal.decision`)
 
-Produced by `build_decision_event(record, tool_name=..., contract=...)`,
-`CheckResult.event(contract_name=...)`, and
-`BlockedObservation.event(contract_name=...)`:
+Use `CheckResult.event(contract_name=...)` or
+`BlockedObservation.event(contract_name=...)`. Both call
+`build_decision_event` and retain the decision record’s fingerprint.
 
 ```json
 {
@@ -86,7 +101,7 @@ Produced by `build_decision_event(record, tool_name=..., contract=...)`,
   "event_type": "resultseal.decision",
   "observation_id": "obs_...",
   "reason_codes": ["EMPTY_WITHOUT_NOT_FOUND_SENTINEL"],
-  "resultseal_version": "0.3.0",
+  "resultseal_version": "0.5.0",
   "source_ref": "mcp://crm",
   "tool_call_id": "toolu_01",
   "tool_name": "mcp__crm__get_customer",
@@ -99,9 +114,8 @@ Produced by `build_decision_event(record, tool_name=..., contract=...)`,
 
 ### Error Event (`resultseal.error`)
 
-Produced by `build_error_event(...)` when evaluation cannot run (invalid
-contract, parse failure, I/O error, missing package, or failed hook
-delegation):
+Use `build_error_event(...)` when evaluation cannot run. For example,
+a missing package can prevent a hook from checking a result.
 
 ```json
 {
@@ -121,8 +135,8 @@ delegation):
 `deterministic_fingerprint` is computed with the standard `sha256:` canonical
 JSON fingerprint.
 
-In the Claude Code / Codex `PostToolUse` hook
-(`plugins/resultseal/scripts/resultseal_hook.py`), every blocked observation or
-runtime/import/delegation failure emits one single-line canonical JSON decision
-or error event to `stderr`, while preserving the `stdout` block protocol.
+In an error event, `blocked` means that the hook could not safely pass the
+result through. There is no evaluated truth state. The [hook](../../plugins/resultseal/scripts/resultseal_hook.py)
+writes its block response to `stdout` and a single-line decision or error
+event to `stderr`.
 

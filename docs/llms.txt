@@ -1,35 +1,36 @@
 # ResultSeal
 
-> Deterministic Python validation for AI-agent and MCP tool results. Blocks empty arrays (`[]`), empty objects (`{}`), HTTP 200 error envelopes (`{"ok": false}`, GraphQL `errors`), stale cache revisions, target mismatches, MCP `isError: true`, and unverified writes before they become factual claims.
+> ResultSeal checks whether a tool response meets a declared contract before a Python application uses it to support a claim.
 
-ResultSeal is an offline, deterministic Python library, CLI, and Claude Code / Codex `PostToolUse` hook with one runtime dependency (`pyyaml`). Core never makes network requests, launches subprocesses, or calls an LLM.
+The Python 3.11+ core runs offline and depends on PyYAML. It never executes
+tools or calls a model. A seal means the configured checks passed. The caller
+must verify origin, domain semantics and the contents of evidence references.
 
-## Core Python API (`import resultseal`)
+## Start here
 
-- `resultseal.load_contract(path_or_mapping)`: load and validate a v1 contract (`schema_version: "1"`).
-- `resultseal.check(raw_input, contract, *, now=None) -> CheckResult`: evaluate an observation and return `.sealed`, `.decision`, `.truth_state`, `.reason_codes`, `.record()`.
-- `resultseal.seal(raw_input, contract, *, now=None)`: return the verified payload or raise `BlockedObservation` (fail-closed).
+- [README](https://github.com/sx4im/resultseal#readme) includes a runnable example with an empty lookup and a complete record.
+- [Browser playground](https://sx4im.github.io/resultseal/?preset=empty_sql) evaluates JSON locally.
+- [Contract fields](https://github.com/sx4im/resultseal/blob/master/docs/specs/CONFIG_CONTRACT.md) cover required fields, identity, freshness, absence signals and evidence.
+- [Adapter inputs](https://github.com/sx4im/resultseal/blob/master/docs/specs/ADAPTERS.md) describe JSON, HTTP, MCP, command output and YAML.
 
-Important adapter rule: for `kind: "json"` and `kind: "http_json"`, put the response payload under `"body"`; top-level keys are envelope metadata.
+## Python API
 
-## CLI (`resultseal`)
+Load a mapping or a file with `resultseal.load_contract`. Call
+`resultseal.check(raw, contract, now=...)` to inspect `.decision`,
+`.truth_state`, `.reason_codes` and `.record()`. Call `resultseal.seal`
+to return the accepted payload or raise `BlockedObservation`. Invalid
+or unsafe inputs raise `ResultSealError`. Handle both failure paths.
 
-- `resultseal check <response> --contract <contract>` — exit `0` sealed, `1` blocked, `2` invalid input/contract, `3` unsafe input.
-- `resultseal replay <fixture...>` — replay self-contained YAML/JSON fixtures (`0` match, `1` mismatch, `2` invalid, `3` unsafe).
-- `resultseal validate <path>` — validate a contract or fixture (`0` valid, `2` invalid, `3` unsafe).
+For `kind: json` and `kind: http_json` put the payload in `body`.
+HTTP 200 alone says nothing about required fields. An empty result cannot
+establish absence. A `not_found` contract needs an explicit sentinel.
+Use `check_mcp_result` for SDK-like responses or `seal_tool` as a Python decorator.
 
-## Claude Code & Codex MCP Plugin (`plugins/resultseal/`)
+## Commands and reference
 
-- Runs on `PostToolUse` for `mcp__.*` tools that have a matching contract at `.resultseal/contracts/<tool_name>.json` (or `.yaml`).
-- Contracts used only by the hook may omit `source_ref` and `target_ref`.
-
-## Canonical Links
-
-- Interactive Playground & Docs: https://sx4im.github.io/resultseal/
-- Repository & README: https://github.com/sx4im/resultseal
-- Architecture: https://github.com/sx4im/resultseal/blob/master/docs/specs/ARCHITECTURE.md
-- Adapters: https://github.com/sx4im/resultseal/blob/master/docs/specs/ADAPTERS.md
-- Promotion Rules: https://github.com/sx4im/resultseal/blob/master/docs/specs/PROMOTION_RULES.md
-- Error Codes: https://github.com/sx4im/resultseal/blob/master/docs/specs/ERROR_CODES.md
-- Fixture Catalog (22 cases): https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md
-- Plugin Guide: https://github.com/sx4im/resultseal/blob/master/plugins/resultseal/README.md
+- [CLI](https://github.com/sx4im/resultseal/blob/master/docs/specs/CLI_CONTRACT.md) covers `init`, `validate`, `check`, `replay` and `version`.
+- [Rule order](https://github.com/sx4im/resultseal/blob/master/docs/specs/PROMOTION_RULES.md) defines which condition decides.
+- [Error codes](https://github.com/sx4im/resultseal/blob/master/docs/specs/ERROR_CODES.md) distinguish blocked observations from rejected inputs.
+- [Replay catalog](https://github.com/sx4im/resultseal/blob/master/docs/specs/FIXTURE_CATALOG.md) gives expected outcomes. A block can be a matching test.
+- [Plugin guide](https://github.com/sx4im/resultseal/blob/master/plugins/resultseal/README.md) explains post-tool feedback in Claude Code and Codex, contract discovery and the optional package download.
+- [Contributing](https://github.com/sx4im/resultseal/blob/master/CONTRIBUTING.md) covers local setup and tests.
