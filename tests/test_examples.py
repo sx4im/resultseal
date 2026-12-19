@@ -32,6 +32,27 @@ def test_http_empty_example_hashes_its_body() -> None:
     assert normalization.envelope.content_hash == content_hash("")
 
 
+def test_freshness_window_example_boundaries() -> None:
+    """The runnable example seals at 60 seconds and blocks older/future observations."""
+    namespace = runpy.run_path(str(EXAMPLES / "freshness_window.py"))
+    outcomes = namespace["OUTCOMES"]
+
+    exactly_60 = outcomes["exactly 60 seconds old"]
+    assert exactly_60.decision.value == "sealed"
+    assert exactly_60.truth_state.value == "sealed"
+    assert exactly_60.reason_codes == ("SEALED_WITH_REQUIRED_EVIDENCE",)
+
+    old = outcomes["61 seconds old"]
+    assert old.decision.value == "blocked"
+    assert old.truth_state.value == "stale"
+    assert old.reason_codes == ("STALE_OBSERVATION",)
+
+    future = outcomes["future timestamp"]
+    assert future.decision.value == "blocked"
+    assert future.truth_state.value == "stale"
+    assert future.reason_codes == ("STALE_OBSERVATION",)
+
+
 @pytest.mark.parametrize(
     "example", sorted(EXAMPLES.glob("*.json")), ids=lambda p: p.name
 )
