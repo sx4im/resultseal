@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import groupby
 
 from resultseal.errors import InvalidArgumentError
 from resultseal.models import (
@@ -33,7 +34,22 @@ from resultseal.models import (
     TruthState,
 )
 
-_RUN_RE = re.compile(r"\d+|\D+")
+# The host Unicode database varies by Python and browser release. Each zero
+# starts a run of ten decimal digits (Unicode 18.0, category Nd).
+_DECIMAL_ZEROS = (
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66,
+    0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040,
+    0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0,
+    0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+    0xFF10, 0x104A0, 0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0,
+    0x11450, 0x114D0, 0x11650, 0x116C0, 0x116D0, 0x116DA, 0x11730, 0x118E0, 0x11950,
+    0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11DE0, 0x11F50, 0x16130, 0x16A60, 0x16AC0,
+    0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE, 0x1D7D8, 0x1D7E2, 0x1D7EC, 0x1D7F6, 0x1E140,
+    0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950, 0x1FBF0,
+)
+_VERSION_DIGITS = {
+    chr(zero + digit): str(digit) for zero in _DECIMAL_ZEROS for digit in range(10)
+}
 
 _SEALED_CODES: tuple[str, ...] = ("SEALED_WITH_REQUIRED_EVIDENCE",)
 
@@ -160,20 +176,31 @@ def _field_error(
     return None
 
 
+def _version_runs(value: str) -> list[str]:
+    runs = groupby(value, key=lambda char: char in _VERSION_DIGITS)
+    return ["".join(run) for _, run in runs]
+
+
+def _decimal_value(run: str) -> int:
+    return int("".join(_VERSION_DIGITS[char] for char in run))
+
+
 def natural_compare(left: str, right: str) -> int:
     """Natural ordering: digit runs compare numerically, text lexicographically.
 
     First differing run decides; a proper prefix orders before its extension;
     digit runs equal in value compare equal regardless of leading zeros.
     """
-    left_runs = _RUN_RE.findall(left)
-    right_runs = _RUN_RE.findall(right)
+    left_runs = _version_runs(left)
+    right_runs = _version_runs(right)
     for run_left, run_right in zip(left_runs, right_runs, strict=False):
-        if run_left.isdecimal() and run_right.isdecimal():
-            as_int_left, as_int_right = int(run_left), int(run_right)
-            if as_int_left != as_int_right:
-                return -1 if as_int_left < as_int_right else 1
-        elif run_left != run_right:
+        if run_left == run_right:
+            continue
+        if run_left[0] in _VERSION_DIGITS and run_right[0] in _VERSION_DIGITS:
+            a, b = _decimal_value(run_left), _decimal_value(run_right)
+            if a != b:
+                return -1 if a < b else 1
+        else:
             return -1 if run_left < run_right else 1
     if len(left_runs) != len(right_runs):
         return -1 if len(left_runs) < len(right_runs) else 1

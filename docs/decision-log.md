@@ -679,3 +679,15 @@ the shared hour range 00 through 23. Represent the start of the next
 day as midnight on its own date. The playground already enforces this
 range. The observation blocks with `SCHEMA_INVALID` and a bad `--now`
 argument exits 2.
+
+## D64 — 2026-12-21 — Compare revision digits independently of the installed Unicode database
+
+Use the 77 sets of ten decimal digits in Unicode 18.0 when ordering
+source versions. Interpreter databases disagree on newer scripts. For
+example, one Python version treated the Kawi digit nine as text and
+accepted it against a minimum revision of ten.
+
+Keep the zero code points in the offline rules and browser code. Test every
+set against ASCII in both directions. Numeric ties preserve the original
+versions in records. Mixed text and numeric runs retain their existing
+code point comparison. Neither runtime needs a network lookup.

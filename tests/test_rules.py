@@ -475,6 +475,12 @@ def test_naive_clock_rejected() -> None:
         ("revision-17", "revision-1", 1),
         ("1", "01", 0),
         ("text-2", "10", 1),
+        ("rev\U00011f59", "rev10", -1),  # Kawi nine
+        ("rev\U00010d49", "rev10", -1),  # Garay nine
+        ("rev\U00011de9", "rev10", -1),  # Tolong Siki nine
+        ("rev\U000116da0\U0001e5fa", "rev9", 0),
+        ("v" + "9" * 255, "v" + "９" * 255, 0),
+        ("A", "٩", -1),
     ],
 )
 def test_natural_compare(left: str, right: str, expected: int) -> None:

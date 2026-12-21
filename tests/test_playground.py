@@ -20,6 +20,7 @@ import pytest
 import resultseal
 from resultseal.errors import ResultSealError
 from resultseal.limits import Limits
+from resultseal.rules import _DECIMAL_ZEROS
 from resultseal.safeio import load_yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -229,9 +230,19 @@ def test_playground_compares_unicode_versions_like_python() -> None:
         ("revision-١2", "revision-12"),
         ("revision-9", "revision-１２"),
         ("revision-𝟙𝟚", "revision-١١"),
+        ("rev\U00011f59", "rev10"),
+        ("rev\U00010d49", "rev10"),
+        ("rev\U00011de9", "rev10"),
+        ("rev\U000116da0\U0001e5fa", "rev9"),
+        ("A", "٩"),
         ("release-𐀀", "release-\ue000"),
         ("release-2b", "release-02a"),
     ]
+    # Exercise each pinned decimal set in both directions so a missing
+    # browser mapping cannot turn a numeric tie into a lexical difference.
+    for zero in _DECIMAL_ZEROS:
+        version = "v" + "".join(chr(zero + digit) for digit in range(10))
+        versions.extend([(version, "v123456789"), ("v123456789", version)])
     cases: list[tuple[Document, Document]] = [
         (
             {"source_ref": "s", "target_ref": "t", "body": 1, "source_version": observed},

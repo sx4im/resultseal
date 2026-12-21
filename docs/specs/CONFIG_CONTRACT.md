@@ -87,6 +87,11 @@ timestamp of collection. An omitted timestamp defaults to the evaluation
 clock and cannot reveal the age of a cache entry. Pin `now` in Python or
 `--now` in the CLI for reproducible checks.
 
+Version comparison uses the decimal digits in [Unicode 18.0](https://www.unicode.org/versions/Unicode18.0.0/),
+regardless of the Python or browser version. For example, `rev٠٩` and
+`rev9` compare equal and both precede `rev10`. A superscript such as `²`
+counts as text. When either run is text, compare the original code points.
+
 Use a calendar date and time with `Z` or a numeric UTC offset, for example
 `2026-08-21T15:07:00.123456+03:07`. Use hours `00` through `23`. For
 midnight at the end of August 21, write `2026-08-22T00:00:00Z` in UTC.
