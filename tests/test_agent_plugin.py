@@ -57,8 +57,10 @@ def run_hook_raw(
     return run_hook_stdin(project, json.dumps(event))
 
 
-def run_hook_stdin(project: Path, event: str) -> subprocess.CompletedProcess[str]:
-    env = {"PATH": "", "CLAUDE_PROJECT_DIR": str(project)}
+def run_hook_stdin(
+    project: Path, event: str, *, io_encoding: str = "utf-8"
+) -> subprocess.CompletedProcess[str]:
+    env = {"PATH": "", "CLAUDE_PROJECT_DIR": str(project), "PYTHONIOENCODING": io_encoding}
     if (REPO_ROOT / "src").is_dir():
         env["PYTHONPATH"] = str(REPO_ROOT / "src")
     return subprocess.run(
@@ -246,6 +248,32 @@ def test_hook_event_limit_counts_utf8_bytes(project: Path) -> None:
     assert_unroutable_event_blocks(project, event + " ", "LIMIT_EXCEEDED")
 
 
+def test_hook_uses_utf8_on_legacy_pipes(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = "mcp://café-📚"
+    event = json.dumps(
+        {
+            "hook_event_name": "PostToolUse",
+            "tool_name": TOOL,
+            "tool_response": {"structuredContent": {}, "source_ref": source},
+        },
+        ensure_ascii=False,
+    )
+    direct = run_hook_stdin(project, event, io_encoding="cp1252")
+    assert direct.returncode == 0, direct.stderr
+    assert json.loads(direct.stdout)["decision"] == "block"
+    assert _parse_single_stderr_event(direct.stderr)["source_ref"] == source
+
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    delegate = runpy.run_path(str(HOOK))["_delegate"]
+    delegate([sys.executable, str(HOOK)], event.encode("utf-8"), TOOL, f"{TOOL}.json")
+    delegated = capsys.readouterr()
+    assert delegated.out == direct.stdout
+    assert delegated.err == direct.stderr
+
+
 @pytest.mark.parametrize(
     ("fields", "reason"),
     [
@@ -323,7 +351,7 @@ def run_hook_without_resultseal(project: Path, bin_dir: Path) -> subprocess.Comp
              "tool_response": []}
     return subprocess.run(
         [sys.executable, "-S", str(HOOK)],
-        input=json.dumps(event), capture_output=True, text=True, check=False,
+        input=json.dumps(event), capture_output=True, encoding="utf-8", check=False,
         env={"PATH": str(bin_dir), "CLAUDE_PROJECT_DIR": str(project)},
     )
 
@@ -359,7 +387,7 @@ def uv_runner(monkeypatch: pytest.MonkeyPatch, project: Path) -> Mock:
     return runner
 
 
-def run_delegated_hook(project: Path) -> str:
+def run_delegated_hook(project: Path) -> bytes:
     event = json.dumps(
         {
             "hook_event_name": "PostToolUse",
@@ -367,8 +395,8 @@ def run_delegated_hook(project: Path) -> str:
             "tool_name": TOOL,
             "tool_response": [],
         }
-    )
-    assert runpy.run_path(str(HOOK))["main"](event.encode("utf-8")) == 0
+    ).encode("utf-8")
+    assert runpy.run_path(str(HOOK))["main"](event) == 0
     return event
 
 
@@ -376,7 +404,7 @@ def test_missing_package_is_fetched_with_uv(
     project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     reply = json.dumps({"decision": "block", "reason": "from uv"})
-    uv_runner.return_value = subprocess.CompletedProcess([], 0, stdout=reply, stderr="")
+    uv_runner.return_value = subprocess.CompletedProcess([], 0, stdout=reply.encode(), stderr=b"")
     event = run_delegated_hook(project)
     assert capsys.readouterr().out == reply
     uv_runner.assert_called_once()
@@ -393,6 +421,7 @@ def test_missing_package_is_fetched_with_uv(
     ]
     assert kwargs["input"] == event
     assert kwargs["env"]["RESULTSEAL_HOOK_DELEGATED"] == "1"
+    assert kwargs["env"]["PYTHONIOENCODING"] == "utf-8"
 
 
 def test_missing_package_without_uv_blocks(project: Path, tmp_path: Path) -> None:
@@ -549,7 +578,7 @@ def test_failed_uv_delegation_emits_fallback_stderr_error_event(
     project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     uv_runner.return_value = subprocess.CompletedProcess(
-        [], 2, stdout="", stderr="error: Failed to fetch resultseal"
+        [], 2, stdout=b"", stderr=b"error: Failed to fetch resultseal"
     )
     run_delegated_hook(project)
     captured = capsys.readouterr()
@@ -567,3 +596,16 @@ def test_failed_uv_delegation_emits_fallback_stderr_error_event(
     fp = event["deterministic_fingerprint"]
     assert isinstance(fp, str) and fp.startswith("sha256:")
     assert decision_fingerprint(event) == fp  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("stdout", "stderr"), [(b"\xff", b""), (b"{}", b"\xff")])
+def test_invalid_delegated_output_blocks_without_forwarding_partial_data(
+    project: Path, uv_runner: Mock, capsys: pytest.CaptureFixture[str], stdout: bytes, stderr: bytes
+) -> None:
+    uv_runner.return_value = subprocess.CompletedProcess([], 0, stdout=stdout, stderr=stderr)
+    run_delegated_hook(project)
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["decision"] == "block"
+    event = _parse_single_stderr_event(captured.err)
+    assert event["error_code"] == "HOOK_DELEGATION_FAILED"
+    assert "UTF-8" in str(event["message"])

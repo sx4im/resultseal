@@ -651,3 +651,11 @@ Keep examples navigable by keyboard. Preserve the difference between
 integer JSON tokens and decimal or exponent spellings for integer-only
 fields. A browser without the YAML adapter must direct users to the CLI
 without predicting an exit code.
+
+## D61 — 2026-12-21 — Keep piped records readable across system encodings
+
+Command-line records and diagnostics use UTF-8 even when the platform
+defaults to a legacy code page. Leave redirected Python streams alone.
+The plugin passes the original host bytes to its delegate and checks both
+returned streams before forwarding either. An invalid encoding produces one
+block with a diagnostic. The host still needs a working `python3` launcher.

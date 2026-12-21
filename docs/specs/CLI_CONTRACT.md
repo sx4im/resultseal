@@ -1,7 +1,8 @@
 # CLI reference
 
 Use `resultseal` or `python -m resultseal`. Add `--help` after a command to
-see its flags. File inputs can be JSON, YAML or YML.
+see its flags. File inputs can be JSON, YAML or YML. The CLI writes reports
+to stdout and diagnostics to stderr in UTF-8, including through pipes.
 
 | Command | Success (exit 0) | Exit 1 |
 |---|---|---|

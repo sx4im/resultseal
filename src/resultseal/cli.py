@@ -23,6 +23,7 @@ import argparse
 import os
 import sys
 from datetime import UTC, datetime
+from io import TextIOWrapper
 from pathlib import Path
 
 from resultseal import __version__
@@ -234,6 +235,12 @@ def _add_common_flags(
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A Windows pipe can default to a legacy code page. Keep CLI records and
+    # diagnostics in UTF-8 without changing a caller's redirected text streams.
+    if argv is None:
+        for stream in (sys.stdout, sys.stderr):
+            if isinstance(stream, TextIOWrapper) and stream in (sys.__stdout__, sys.__stderr__):
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = _build_parser()
     args = parser.parse_args(argv)
     if getattr(args, "func", None) is None:

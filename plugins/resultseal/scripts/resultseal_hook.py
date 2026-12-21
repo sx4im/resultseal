@@ -16,6 +16,7 @@ contract references only label the decision.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -141,25 +142,28 @@ def _runner() -> list[str] | None:
     return None
 
 
-def _delegate(command: list[str], stdin_text: str, tool_name: str, contract_name: str) -> None:
+def _delegate(command: list[str], raw: bytes, tool_name: str, contract_name: str) -> None:
     try:
         completed = subprocess.run(
             command,
-            input=stdin_text,
+            input=raw,
             capture_output=True,
-            encoding="utf-8",
-            env={**os.environ, "RESULTSEAL_HOOK_DELEGATED": "1"},
+            env={**os.environ, "RESULTSEAL_HOOK_DELEGATED": "1", "PYTHONIOENCODING": "utf-8"},
             check=False,
         )
+        # Decode both streams before forwarding either. A corrupt reply must block once.
+        stdout = completed.stdout.decode("utf-8")
+        stderr = completed.stderr.decode("utf-8")
+    except UnicodeDecodeError:
+        detail = "The delegated hook returned invalid UTF-8."
     except OSError as exc:
         detail = str(exc)
     else:
         if completed.returncode == 0:
-            sys.stdout.write(completed.stdout)
-            if completed.stderr:
-                sys.stderr.write(completed.stderr)
+            sys.stdout.write(stdout)
+            sys.stderr.write(stderr)
             return
-        lines = completed.stderr.strip().splitlines()
+        lines = stderr.strip().splitlines()
         detail = lines[-1] if lines else "no error output"
     block(
         f"ResultSeal guards {tool_name} but could not run its check "
@@ -214,8 +218,7 @@ def main(raw: bytes) -> int:
     if len(raw) > MAX_EVENT_BYTES:
         return _reject_event("LIMIT_EXCEEDED", "The complete hook event exceeds 1 MiB.")
     try:
-        stdin_text = raw.decode("utf-8")
-        event, has_duplicates = _parse_event(stdin_text)
+        event, has_duplicates = _parse_event(raw.decode("utf-8"))
     except (ValueError, RecursionError):
         return _reject_event("PARSE_FAILED", "Expected an unambiguous UTF-8 JSON event.")
     if event.get("hook_event_name") != "PostToolUse":
@@ -237,7 +240,7 @@ def main(raw: bytes) -> int:
     except ImportError:
         command = None if os.environ.get("RESULTSEAL_HOOK_DELEGATED") else _runner()
         if command is not None:
-            _delegate(command, stdin_text, tool_name, contract_path.name)
+            _delegate(command, raw, tool_name, contract_path.name)
             return 0
         block(
             f"ResultSeal guards {tool_name} ({contract_path}) but the "
@@ -318,4 +321,8 @@ def main(raw: bytes) -> int:
 
 
 if __name__ == "__main__":
+    # Host pipes carry UTF-8 JSON even when Python defaults to a local code page.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", newline="\n")
     sys.exit(main(sys.stdin.buffer.read(MAX_EVENT_BYTES + 1)))

@@ -13,15 +13,20 @@ the response only if that tool has a contract.
 
 ## Install
 
-The hook runs `python3` and requires Python 3.11 or later. Pair the 0.6.x
-plugin with the 0.6.x Python package. Start your agent from the environment
-where you installed the package.
+The host must be able to run `python3` from its `PATH`. Use Python 3.11 or
+later and pair the 0.6.x plugin with the 0.6.x Python package. Start your
+agent from the environment where you installed the package.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade 'resultseal==0.6.*'
 ```
+
+Before enabling the hook, run `python3 --version` and
+`python3 -m resultseal version` in the shell that launches the host.
+On Windows a virtual environment may provide only `python.exe`. If the
+host cannot find `python3`, the hook cannot start or run its fallback.
 
 For a checkout ahead of PyPI, run `python3 -m pip install -e .` at the
 repository root to install the matching code. If the hook finds an older
@@ -152,8 +157,10 @@ outcome and pass those references as the `evidence_refs` keyword argument to
 [`resultseal.check_mcp_result`](../../docs/specs/ADAPTERS.md#mcp).
 
 For a guarded tool, an invalid contract or a package loading failure produces
-a block with an explanation. Blocks also write one JSON decision or error
-event to standard error. A sealed result produces no hook output.
+a block with an explanation. The hook writes the block as UTF-8 JSON to
+standard output and one UTF-8 JSON decision or error event to standard error.
+If a delegated check returns invalid UTF-8, the hook blocks with
+`HOOK_DELEGATION_FAILED`. A sealed result produces no hook output.
 
 ## Updates
 

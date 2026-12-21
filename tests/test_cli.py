@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import runpy
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -134,6 +136,37 @@ def test_package_main_execution(capsys, monkeypatch) -> None:  # type: ignore[no
         runpy.run_module("resultseal", run_name="__main__")
     assert exc_info.value.code == 0
     assert capsys.readouterr().out.strip() == __version__
+
+
+def test_cli_uses_utf8_for_records_and_errors_on_legacy_pipes() -> None:
+    source = "mcp://café-😀"
+    observation = {
+        "kind": "json",
+        "source_ref": source,
+        "target_ref": "customer:42",
+        "body": {"customer_id": "42", "name": "Ada"},
+    }
+    command = [
+        sys.executable, "-m", "resultseal", "check", "-",
+        "--contract", str(EXAMPLES / "customer_contract.json"),
+    ]
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    blocked = subprocess.run(
+        command, input=json.dumps(observation).encode(), capture_output=True, env=env,
+    )
+    assert blocked.returncode == 1
+    assert blocked.stderr == b""
+    record = json.loads(blocked.stdout.decode("utf-8"))
+    assert record["source_ref"] == source
+    assert record["reason_codes"] == ["SOURCE_MISMATCH"]
+
+    invalid = subprocess.run(
+        [*command, "--now", source], input=b"", capture_output=True, env=env,
+    )
+    assert invalid.returncode == 2
+    assert invalid.stdout == b""
+    diagnostic = invalid.stderr.decode("utf-8")
+    assert "INVALID_ARGUMENT" in diagnostic and source in diagnostic
 
 
 def test_no_command_prints_usage_exit_2(capsys) -> None:  # type: ignore[no-untyped-def]
