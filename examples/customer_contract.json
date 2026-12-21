@@ -1,7 +1,9 @@
 {
   "schema_version": "1",
   "claim_type": "found",
-  "required_fields": ["customer_id", "name"],
+  "required_fields": [],
+  "non_empty_fields": ["name"],
+  "required_values": {"customer_id": "42"},
   "freshness": {"mode": "not_required"},
   "source_ref": "mcp://crm-server",
   "target_ref": "customer:42"

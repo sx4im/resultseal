@@ -16,7 +16,7 @@ CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.
 
 
 def guard_search_result(result: object) -> object:
-    """Require the returned ID to match customer 42 and the name key to be present."""
+    """Require a matching ID for customer 42 and a populated name."""
     customer_id = result.get("customer_id") if isinstance(result, dict) else None
     target_ref = "unknown-customer"
     if isinstance(customer_id, str) and customer_id.strip():

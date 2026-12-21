@@ -46,6 +46,12 @@ def test_seal_returns_the_verified_payload() -> None:
     assert resultseal.seal(_customer(record), CONTRACT, now=NOW) == record
 
 
+def test_example_contract_checks_the_returned_id_even_when_the_label_matches() -> None:
+    wrong = {"customer_id": "7", "name": "Bea"}
+    result = resultseal.check(_customer(wrong), CONTRACT, now=NOW)
+    assert result.reason_codes == ("REQUIRED_VALUE_MISMATCH",)
+
+
 @pytest.mark.parametrize("kind", ["json", "http_json"])
 def test_parse_json_body_checks_large_documents_per_field(kind: str) -> None:
     history = [{"id": str(i), "note": "x" * 200} for i in range(90)]
@@ -152,9 +158,12 @@ def test_check_serializes_python_temporal_values_without_mutating_input() -> Non
 
 def test_yaml_date_cannot_become_an_absence_signal_during_serialization() -> None:
     contract = resultseal.load_contract({
-        **CONTRACT.to_dict(),
+        "schema_version": "1",
         "claim_type": "not_found",
         "required_fields": [],
+        "freshness": {"mode": "not_required"},
+        "source_ref": CONTRACT.source_ref,
+        "target_ref": CONTRACT.target_ref,
         "not_found_sentinel": "2026-01-01",
     })
     typed = resultseal.check(_yaml_customer("status: 2026-01-01"), contract, now=NOW)

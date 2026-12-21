@@ -477,10 +477,13 @@ def test_mcp_payload_fields_are_not_envelope_metadata() -> None:
 )
 def test_mcp_only_uses_evidence_from_the_caller(response: object) -> None:
     contract = {
-        **CUSTOMER_CONTRACT.to_dict(),
+        "schema_version": "1",
         "claim_type": "task_complete",
-        "required_fields": ["status"],
-        "effect_evidence_required": True,
+        "required_fields": [],
+        "required_values": {"status": "done"},
+        "source_ref": "mcp://exports",
+        "target_ref": "job:42",
+        "freshness": {"mode": "not_required"},
     }
     with pytest.raises(BlockedObservation, match="UNVERIFIED_EFFECT"):
         seal_mcp_result(response, contract)

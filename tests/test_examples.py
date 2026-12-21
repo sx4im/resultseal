@@ -86,6 +86,8 @@ def test_framework_guard_checks_customer_record(filename: str, guard_name: str) 
         guard([])
     with pytest.raises(blocked, match="MISSING_REQUIRED_FIELD"):
         guard({"customer_id": "42"})
+    with pytest.raises(blocked, match="EMPTY_REQUIRED_FIELD"):
+        guard({"customer_id": "42", "name": " "})
     record = {"customer_id": "42", "name": "Ada"}
     assert guard(record) == record
 

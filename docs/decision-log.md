@@ -612,3 +612,7 @@ The hook caps the complete host event at 1 MiB of UTF-8 to allow room
 for arguments and escaped content. Reject ambiguous routing before
 contract lookup, then reject duplicate keys for guarded tools. The hook
 never treats references supplied by a tool as independent verification.
+
+## D57 — 2026-12-21 — Exercise caller requirements in the shared customer example
+
+Use the returned customer ID twice for independent checks. The guard derives the target from it and the contract compares the exact ID in the body. An empty name is insufficient even when its key is present. Test completion and absence with their own contracts so neither inherits unrelated customer requirements.
