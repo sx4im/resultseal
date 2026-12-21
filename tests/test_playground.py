@@ -348,6 +348,28 @@ def test_playground_matches_literal_field_checks() -> None:
 
 
 @requires_node
+def test_playground_matches_clock_precision_and_offsets() -> None:
+    contract = {
+        **BOUNDARY_CONTRACT,
+        "freshness": {"mode": "max_age_seconds", "max_age_seconds": 0},
+    }
+    raw = {"source_ref": "s", "target_ref": "t", "body": {"id": 1}}
+    stamps = [
+        "2026-08-21T13:15:00+00:75\x00",
+        "2026-08-21T12:00:00-00:00:00.5",
+        "2026-08-21T12:00:00.0000009Z",
+        "2026-08-21T12:00:00,000001Z",
+        "2026-08-21T12:00:00.000000000Z",
+        "2026-08-21T15:00:00+03",
+        "2026-08-21 15:07:01+03:07:01",
+        "20260821T150701+030701",
+        "2026-08-21T12:00:00+24:00",
+        "2026-08-21T12:00:00+00:60",
+    ]
+    _assert_parity([({**raw, "observed_at": stamp}, contract) for stamp in stamps])
+
+
+@requires_node
 def test_playground_editor_handles_ambiguous_json_and_timestamp_boundaries() -> None:
     assert NODE is not None
     script = r"""

@@ -426,22 +426,30 @@ function naturalCompare(left, right) {
   return 0;
 }
 
-// Offset-aware ISO-8601 only, like rules._parse_timestamp: a naive timestamp
-// cannot be compared to the reference clock and is refused.
+// Local time and UTC offset both accept HH, HHMM[SS] or HH:MM[:SS].
+function clockSeconds(value, requireSeconds = false) {
+  const match = /^([01]\d|2[0-3])(?:(:?)([0-5]\d)(?:\2([0-5]\d))?)?$/.exec(value);
+  if (!match || (requireSeconds && !match[4])) return null;
+  const [, hours, , minutes = "0", seconds = "0"] = match;
+  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+}
+
 function parseTimestamp(value) {
-  const timestamp = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):\d{2}(?::\d{2}(?:\.(\d+))?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+  const timestamp = /^(\d{4})(-?)(\d{2})\2(\d{2})[Tt ]([\d:]+)(?:[.,](\d{1,6})0*)?(Z|[+-][\d:]+)$/;
   const match = timestamp.exec(value);
   if (!match) return null;
-  const [, day, hour, fraction = ""] = match;
-  // Date.parse silently rolls February 30 and hour 24 into the next day.
+  const [, year, , month, dateOfMonth, time, fraction = "", zone] = match;
+  const day = year + "-" + month + "-" + dateOfMonth;
+  // Date silently rolls February 30 into March.
   const date = new Date(day);
-  if (day.startsWith("0000") || hour > "23" ||
-      Number.isNaN(date.getTime()) || !date.toISOString().startsWith(day)) return null;
-  const ms = Date.parse(value.replace(" ", "T"));
-  if (Number.isNaN(ms)) return null;
-  // Date.parse keeps milliseconds. Python also compares the next three digits.
-  const subMs = fraction.padEnd(6, "0").slice(3, 6);
-  return BigInt(ms) * 1000n + BigInt(subMs);
+  if (year === "0000" || Number.isNaN(date.getTime()) ||
+      !date.toISOString().startsWith(day)) return null;
+  const local = clockSeconds(time, fraction !== "");
+  const offset = zone === "Z" ? 0 : clockSeconds(zone.slice(1));
+  if (local === null || offset === null) return null;
+  const utc = local - (zone.startsWith("-") ? -offset : offset);
+  const ms = date.getTime() + utc * 1000;
+  return BigInt(ms) * 1000n + BigInt(fraction.padEnd(6, "0"));
 }
 
 const unusable = (p) =>

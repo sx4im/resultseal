@@ -96,8 +96,11 @@ class _UniqueKeyLoader(yaml.SafeLoader):  # type: ignore[misc]
         value: str = super().construct_scalar(node)
         # YAML permits single-digit offset hours. PyYAML carries excess minutes
         # into the hours, so the original offset must be checked on the scalar.
-        if node.tag == "tag:yaml.org,2002:timestamp" and re.search(r"[+-]\d{1,2}:[6-9]\d$", value):
-            raise ParseFailedError("invalid YAML timestamp offset")
+        if node.tag == "tag:yaml.org,2002:timestamp":
+            if re.search(r"[+-]\d{1,2}:[6-9]\d$", value):
+                raise ParseFailedError("invalid YAML timestamp offset")
+            if re.search(r"\.\d{6}0*[1-9]", value):
+                raise ParseFailedError("YAML timestamp exceeds microsecond precision")
         return value
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[object, object]:

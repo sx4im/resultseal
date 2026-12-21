@@ -9,7 +9,7 @@ policy decisions.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from math import isfinite
@@ -293,22 +293,43 @@ def _as_metadata(raw: Mapping[str, object]) -> Mapping[str, JsonScalar]:
     return value
 
 
-def _freeze_required_values(values: Mapping[str, bool | str]) -> Mapping[str, bool | str]:
-    if not isinstance(values, Mapping):
-        raise ContractInvalidError("required_values must be an object")
-    if len(values) > 64:
-        raise ContractInvalidError("required_values exceeds 64 properties")
-    snapshot: dict[str, bool | str] = {}
-    for name, expected in values.items():
-        _check_str(name, "required_values key", max_len=256, error=ContractInvalidError)
-        if not isinstance(expected, bool) and not (
-            isinstance(expected, str) and len(expected) <= 256 and expected.strip()
-        ):
-            raise ContractInvalidError(
-                "required_values entries must be booleans or nonblank strings of 1..256 characters"
-            )
-        snapshot[name] = expected
-    return MappingProxyType(snapshot)
+class _RequiredValues(Mapping[str, bool | str]):
+    """Read-only contract values that dataclasses.asdict can export as a plain dict."""
+
+    __slots__ = ("_values",)
+
+    def __init__(self, values: Mapping[str, bool | str]) -> None:
+        if not isinstance(values, Mapping):
+            raise ContractInvalidError("required_values must be an object")
+        if len(values) > 64:
+            raise ContractInvalidError("required_values exceeds 64 properties")
+        snapshot: dict[str, bool | str] = {}
+        for name, expected in values.items():
+            _check_str(name, "required_values key", max_len=256, error=ContractInvalidError)
+            if not isinstance(expected, bool) and not (
+                isinstance(expected, str) and len(expected) <= 256 and expected.strip()
+            ):
+                raise ContractInvalidError(
+                    "required_values entries must be booleans or nonblank strings of "
+                    "1..256 characters"
+                )
+            snapshot[name] = expected
+        self._values = MappingProxyType(snapshot)
+
+    def __getitem__(self, key: str) -> bool | str:
+        return self._values[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def __repr__(self) -> str:
+        return repr(self._values)
+
+    def __deepcopy__(self, memo: dict[int, object]) -> dict[str, bool | str]:
+        return dict(self._values)
 
 
 # An omitted argument needs a claim-specific default. Explicit None is invalid.
@@ -349,7 +370,7 @@ class Contract:
             self.non_empty_fields, "non_empty_fields", max_items=64, max_len=256,
             error=ContractInvalidError,
         )
-        object.__setattr__(self, "required_values", _freeze_required_values(self.required_values))
+        object.__setattr__(self, "required_values", _RequiredValues(self.required_values))
         if self.max_age_seconds is not None:
             if isinstance(self.max_age_seconds, bool) or not isinstance(
                 self.max_age_seconds, int
@@ -397,6 +418,10 @@ class Contract:
             raise ContractInvalidError(
                 "min_source_version is required when mode is source_version"
             )
+
+    def __reduce__(self) -> tuple[Callable[..., Contract], tuple[dict[str, JsonValue]]]:
+        # Copies and pickle round trips must freeze the exported values again.
+        return type(self).from_dict, (self.to_dict(),)
 
     def to_dict(self) -> dict[str, JsonValue]:
         freshness: dict[str, JsonValue] = {"mode": self.freshness_mode.value}

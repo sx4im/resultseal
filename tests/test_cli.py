@@ -26,7 +26,8 @@ def test_cli_arguments_have_help_text() -> None:
     parser = _build_parser()
     assert parser._subparsers is not None
     subparsers = parser._subparsers._group_actions[0]
-    for command in subparsers.choices.values():  # type: ignore[attr-defined]
+    assert isinstance(subparsers.choices, dict)
+    for command in subparsers.choices.values():
         for action in command._actions:
             if action.dest != "help":
                 assert action.help
@@ -265,7 +266,12 @@ def test_check_markdown_redacts_identity_and_evidence(capsys: pytest.CaptureFixt
     assert "## Reason codes\n[REDACTED]" in output
 
 
-@pytest.mark.parametrize("now", ["0001-01-01T00:00:00+01:00", "2026-08-21T15:07:00+02:67"])
+@pytest.mark.parametrize("now", [
+    "0001-01-01T00:00:00+01:00",
+    "2026-08-21T15:07:00+02:67",
+    "2026-08-21T12:00:00.0000009Z",
+    "2026-08-21T12:00:00+00:00:00.5",
+])
 def test_invalid_reference_clock_exits_two(now: str, capsys: pytest.CaptureFixture[str]) -> None:
     args = ["replay", str(FIXTURES / "empty-result.yaml"), f"--now={now}"]
     assert main(args) == 2
@@ -645,7 +651,7 @@ def test_init_list_templates(capsys) -> None:  # type: ignore[no-untyped-def]
 
 
 def test_init_template_writes_default_path_and_validates(
-    tmp_path: Path, monkeypatch, capsys  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     assert main(["init", "--template", "github-issue"]) == 0
@@ -663,7 +669,7 @@ def test_init_template_writes_default_path_and_validates(
 
 
 def test_init_template_stdout_writes_no_files(
-    tmp_path: Path, monkeypatch, capsys  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     assert main(["init", "--template", "not-found", "--stdout"]) == 0
@@ -674,7 +680,7 @@ def test_init_template_stdout_writes_no_files(
 
 
 def test_init_infers_from_samples_and_roundtrips_check(
-    tmp_path: Path, capsys  # type: ignore[no-untyped-def]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     contract_path = tmp_path / "mcp_customer.json"
     sample_path = EXAMPLES / "mcp_result.json"
@@ -686,7 +692,7 @@ def test_init_infers_from_samples_and_roundtrips_check(
 
 
 def test_init_infers_intersection_across_json_and_yaml_samples(
-    tmp_path: Path, monkeypatch, capsys  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
     s1 = write(tmp_path, "s1.json", json.dumps({"id": 1, "name": "Ada", "extra": True}))
@@ -701,7 +707,7 @@ def test_init_infers_intersection_across_json_and_yaml_samples(
 
 
 def test_init_reads_single_stdin_sample_and_rejects_duplicate_stdin(
-    monkeypatch, capsys  # type: ignore[no-untyped-def]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     payload = json.dumps({"number": 7, "title": "Fix"}).encode("utf-8")
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
@@ -722,7 +728,7 @@ def test_init_unsafe_inputs_exit_three(tmp_path: Path, monkeypatch) -> None:  # 
 
 
 def test_init_invalid_invocations_and_refused_samples_exit_two(
-    tmp_path: Path, monkeypatch  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
     sample = write(tmp_path, "s.json", json.dumps({"id": 1}))

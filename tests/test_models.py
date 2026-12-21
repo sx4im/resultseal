@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import json
-from dataclasses import FrozenInstanceError
+import pickle
+from collections.abc import Callable
+from dataclasses import FrozenInstanceError, asdict
 from types import MappingProxyType
 
 import pytest
@@ -204,12 +207,43 @@ def test_required_values_are_a_hashable_contract_snapshot() -> None:
     original = {"ok": True, "status": "done"}
     c = contract(non_empty_fields=("items",), required_values=MappingProxyType(original))
     original.clear()
-    assert c.required_values == {"ok": True, "status": "done"}
     with pytest.raises(TypeError):
         c.required_values["ok"] = False  # type: ignore[index]
+    assert c.required_values == {"ok": True, "status": "done"}
     restored = Contract.from_dict(json.loads(json.dumps(c.to_dict())))
     assert {c: 1}[restored] == 1
     assert c != contract(non_empty_fields=("items",), required_values={"ok": False})
+
+
+@pytest.fixture(params=[{}, {"required_values": {"ok": True, "status": "done"}}])
+def copyable_contract(request: pytest.FixtureRequest) -> Contract:
+    return contract(**request.param)
+
+
+def test_asdict_returns_detached_json_values(copyable_contract: Contract) -> None:
+    data = asdict(copyable_contract)
+    assert json.loads(json.dumps(data))["required_values"] == copyable_contract.required_values
+    data["required_values"]["extra"] = True
+    assert "extra" not in copyable_contract.required_values
+
+
+def pickle_round_trip(c: Contract) -> Contract:
+    restored = pickle.loads(pickle.dumps(c))
+    assert isinstance(restored, Contract)
+    return restored
+
+
+@pytest.mark.parametrize("clone", [copy.copy, copy.deepcopy, pickle_round_trip])
+def test_contract_copies_preserve_immutable_values(
+    copyable_contract: Contract, clone: Callable[[Contract], Contract]
+) -> None:
+    copied = clone(copyable_contract)
+    assert copied == copyable_contract
+    assert copied.to_dict() == copyable_contract.to_dict()
+    assert repr(copied) == repr(copyable_contract)
+    assert {copyable_contract: 1}[copied] == 1
+    with pytest.raises(TypeError):
+        copied.required_values["ok"] = False  # type: ignore[index]
 
 
 @pytest.mark.parametrize(
@@ -280,7 +314,7 @@ def test_contract_rejects_missing_key() -> None:
 
 def test_contract_rejects_bad_claim() -> None:
     with pytest.raises(ContractInvalidError):
-        contract(claim_type="omniscient")  # type: ignore[arg-type]
+        contract(claim_type="omniscient")
 
 
 def test_contract_rejects_oversized_required_fields() -> None:

@@ -226,13 +226,25 @@ def _freshness_failure(
     return None
 
 
+# fromisoformat accepts arbitrary separators, rolls invalid offset minutes into
+# hours and truncates fractions. None may change the instant under evaluation.
+_ISO_DATETIME = re.compile(
+    r"""
+    \d{4}(?:-\d{2}-\d{2}|\d{4})
+    (?:
+        [Tt ] \d{2} (?: :?\d{2} (?: :?\d{2} (?:[.,]\d{1,6}0*)? )? )?
+        (?: Z | [+-]\d{2} (?::?[0-5]\d){0,2} )?
+    )?
+    """,
+    re.ASCII | re.VERBOSE,
+)
+
+
 def parse_iso_datetime(value: str) -> datetime:
-    """Parse the supplied time without assigning a timezone to naive input."""
-    # fromisoformat silently rolls +02:67 into +03:07, likewise for seconds.
-    offset = re.search(r"[+-]\d{2}:?(\d{2})(?::?(\d{2}))?(?:[.,]\d+)?$", value)
-    if offset and any(int(part) >= 60 for part in offset.groups("0")):
-        raise ValueError("invalid UTC offset")
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    """Accept calendar timestamps representable to the exact microsecond."""
+    if not _ISO_DATETIME.fullmatch(value):
+        raise ValueError("invalid ISO-8601 timestamp or unsupported precision")
+    return datetime.fromisoformat(value)
 
 
 def _parse_timestamp(value: str) -> datetime | None:

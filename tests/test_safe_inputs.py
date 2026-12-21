@@ -92,6 +92,12 @@ def test_yaml_timestamp_cannot_roll_offset_minutes_into_hours(offset: str) -> No
     assert quoted == {"observed_at": timestamp}
 
 
+def test_yaml_timestamp_cannot_discard_fractional_seconds() -> None:
+    with pytest.raises(ParseFailedError):
+        load_yaml(b"observed_at: 2026-08-21T12:00:00.0000009Z", TIGHT)
+    assert load_yaml(b"observed_at: 2026-08-21T12:00:00.123456000Z", TIGHT)
+
+
 def test_yaml_unhashable_key_rejected_as_unsafe() -> None:
     with pytest.raises(UnsafeInputError):
         load_yaml(b"? [a, b]\n: 1\n", Limits())

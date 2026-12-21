@@ -616,3 +616,16 @@ never treats references supplied by a tool as independent verification.
 ## D57 — 2026-12-21 — Exercise caller requirements in the shared customer example
 
 Use the returned customer ID twice for independent checks. The guard derives the target from it and the contract compares the exact ID in the body. An empty name is insufficient even when its key is present. Test completion and absence with their own contracts so neither inherits unrelated customer requirements.
+
+## D58 — 2026-12-21 — Keep timestamp and contract copies faithful
+
+Guard the exact calendar timestamp before parsing it. Normalizing a malformed
+UTC offset or truncating a fraction can put an observation on the wrong side
+of a freshness boundary. Accept meaningful precision through microseconds,
+including equivalent trailing zeros, and require whole-second offsets. Check
+YAML scalars before their original precision disappears. Apply the same
+rules to the browser's offset-aware timestamps.
+
+Keep the immutable expected values on a contract while letting `asdict`
+export its own JSON-compatible dictionary. Rebuild copies through the v1
+constructor so validation and the read-only snapshot survive a round trip.

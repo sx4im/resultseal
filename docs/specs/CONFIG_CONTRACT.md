@@ -87,6 +87,12 @@ timestamp of collection. An omitted timestamp defaults to the evaluation
 clock and cannot reveal the age of a cache entry. Pin `now` in Python or
 `--now` in the CLI for reproducible checks.
 
+Use a calendar date and time with `Z` or a numeric UTC offset, for example
+`2026-08-21T15:07:00.123456+03:07`. Offsets may include whole seconds.
+Age checks reject malformed offsets, fractional offsets and any nonzero
+digits beyond microsecond precision. Extra trailing zeros are safe.
+Quote timestamps in YAML to preserve the original text for validation.
+
 ## Absence and effects
 
 A `not_found` claim needs a `not_found_sentinel` string of 1–256 characters
