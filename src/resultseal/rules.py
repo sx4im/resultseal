@@ -128,15 +128,9 @@ def evaluate(
     if stale_reason is not None:
         return stale_reason
 
-    missing = [
-        name
-        for name in contract.required_fields
-        if not isinstance(payload, dict) or name not in payload
-    ]
-    # The empty string is a valid JSON property name, so a missing-fields
-    # marker can be present even when its rendered list is empty.
-    if missing or "missing_schema_fields" in envelope.metadata:
-        return Evaluation(Decision.BLOCKED, TruthState.PARTIAL, ("MISSING_REQUIRED_FIELD",))
+    field_error = _field_error(envelope, payload, contract)
+    if field_error is not None:
+        return Evaluation(Decision.BLOCKED, TruthState.PARTIAL, (field_error,))
 
     if contract.claim_type.requires_effect_evidence and not envelope.evidence_refs:
         return Evaluation(
@@ -146,6 +140,24 @@ def evaluate(
     if contract.claim_type is ClaimType.NOT_FOUND:
         return Evaluation(Decision.SEALED, TruthState.NOT_FOUND, _SEALED_CODES)
     return Evaluation(Decision.SEALED, TruthState.SEALED, _SEALED_CODES)
+
+
+def _field_error(
+    envelope: ObservationEnvelope, payload: object, contract: Contract
+) -> str | None:
+    fields = payload if isinstance(payload, dict) else {}
+    required = (*contract.required_fields, *contract.non_empty_fields, *contract.required_values)
+    # The MCP marker may contain the empty string, a valid JSON property name.
+    if "missing_schema_fields" in envelope.metadata or any(name not in fields for name in required):
+        return "MISSING_REQUIRED_FIELD"
+    if any(unusable_payload(fields[name]) for name in contract.non_empty_fields):
+        return "EMPTY_REQUIRED_FIELD"
+    for name, expected in contract.required_values.items():
+        actual = fields[name]
+        # Python considers True == 1 and False == 0. JSON distinguishes them.
+        if type(actual) is not type(expected) or actual != expected:
+            return "REQUIRED_VALUE_MISMATCH"
+    return None
 
 
 def natural_compare(left: str, right: str) -> int:

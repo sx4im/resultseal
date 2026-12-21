@@ -97,14 +97,19 @@ def _check_str(
 
 
 def _check_str_list(
-    value: object, name: str, *, max_items: int, max_len: int
+    value: object,
+    name: str,
+    *,
+    max_items: int,
+    max_len: int,
+    error: type[ResultSealError] = SchemaInvalidError,
 ) -> None:
-    if not isinstance(value, tuple) or any(not isinstance(v, str) for v in value):
-        raise SchemaInvalidError(f"field {name!r} must be a tuple of strings")
+    if not isinstance(value, tuple):
+        raise error(f"field {name!r} must be a tuple of strings")
     if len(value) > max_items:
-        raise SchemaInvalidError(f"field {name!r} exceeds {max_items} items")
+        raise error(f"field {name!r} exceeds {max_items} items")
     for item in value:
-        _check_str(item, f"{name}[]", max_len=max_len)
+        _check_str(item, f"{name}[]", max_len=max_len, error=error)
 
 
 @dataclass(frozen=True)
@@ -255,10 +260,13 @@ def _as_opt_str(
     return value
 
 
-def _as_str_list(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
-    value = raw.get(key)
-    if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
-        raise SchemaInvalidError(f"field {key!r} must be an array of strings")
+def _as_str_list(
+    raw: Mapping[str, object], key: str, *, error: type[ResultSealError] = SchemaInvalidError
+) -> tuple[str, ...]:
+    # Each from_dict checks for missing mandatory keys before parsing arrays.
+    value = raw.get(key, [])
+    if not isinstance(value, list):
+        raise error(f"field {key!r} must be an array of strings")
     return tuple(value)
 
 
@@ -285,6 +293,24 @@ def _as_metadata(raw: Mapping[str, object]) -> Mapping[str, JsonScalar]:
     return value
 
 
+def _freeze_required_values(values: Mapping[str, bool | str]) -> Mapping[str, bool | str]:
+    if not isinstance(values, Mapping):
+        raise ContractInvalidError("required_values must be an object")
+    if len(values) > 64:
+        raise ContractInvalidError("required_values exceeds 64 properties")
+    snapshot: dict[str, bool | str] = {}
+    for name, expected in values.items():
+        _check_str(name, "required_values key", max_len=256, error=ContractInvalidError)
+        if not isinstance(expected, bool) and not (
+            isinstance(expected, str) and len(expected) <= 256 and expected.strip()
+        ):
+            raise ContractInvalidError(
+                "required_values entries must be booleans or nonblank strings of 1..256 characters"
+            )
+        snapshot[name] = expected
+    return MappingProxyType(snapshot)
+
+
 # An omitted argument needs a claim-specific default. Explicit None is invalid.
 _USE_CLAIM_DEFAULT = object()
 
@@ -303,6 +329,8 @@ class Contract:
     not_found_sentinel: str | None = None
     effect_evidence_required: bool = cast(bool, _USE_CLAIM_DEFAULT)
     schema_version: str = SCHEMA_VERSION
+    non_empty_fields: tuple[str, ...] = ()
+    required_values: Mapping[str, bool | str] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         if self.schema_version != SCHEMA_VERSION:
@@ -313,17 +341,15 @@ class Contract:
             raise ContractInvalidError("claim_type must be a ClaimType")
         if not isinstance(self.freshness_mode, FreshnessMode):
             raise ContractInvalidError("freshness_mode must be a FreshnessMode")
-        if not isinstance(self.required_fields, tuple) or any(
-            not isinstance(f, str) for f in self.required_fields
-        ):
-            raise ContractInvalidError("required_fields must be a tuple of strings")
-        if len(self.required_fields) > 64:
-            raise ContractInvalidError("required_fields exceeds 64 items")
-        for name in self.required_fields:
-            if not name or len(name) > 256:
-                raise ContractInvalidError(
-                    "required_fields entries must be 1..256 characters"
-                )
+        _check_str_list(
+            self.required_fields, "required_fields", max_items=64, max_len=256,
+            error=ContractInvalidError,
+        )
+        _check_str_list(
+            self.non_empty_fields, "non_empty_fields", max_items=64, max_len=256,
+            error=ContractInvalidError,
+        )
+        object.__setattr__(self, "required_values", _freeze_required_values(self.required_values))
         if self.max_age_seconds is not None:
             if isinstance(self.max_age_seconds, bool) or not isinstance(
                 self.max_age_seconds, int
@@ -376,7 +402,7 @@ class Contract:
         freshness: dict[str, JsonValue] = {"mode": self.freshness_mode.value}
         if self.freshness_mode is FreshnessMode.MAX_AGE_SECONDS:
             freshness["max_age_seconds"] = self.max_age_seconds
-        return {
+        document: dict[str, JsonValue] = {
             "schema_version": self.schema_version,
             "claim_type": self.claim_type.value,
             "required_fields": list(self.required_fields),
@@ -387,6 +413,11 @@ class Contract:
             "not_found_sentinel": self.not_found_sentinel,
             "effect_evidence_required": self.effect_evidence_required,
         }
+        if self.non_empty_fields:
+            document["non_empty_fields"] = list(self.non_empty_fields)
+        if self.required_values:
+            document["required_values"] = dict(self.required_values)
+        return document
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, object]) -> Contract:
@@ -399,6 +430,8 @@ class Contract:
             "schema_version",
             "claim_type",
             "required_fields",
+            "non_empty_fields",
+            "required_values",
             "freshness",
             "min_source_version",
             "source_ref",
@@ -459,14 +492,14 @@ class Contract:
         effect_flag = raw.get("effect_evidence_required", claim.requires_effect_evidence)
         if not isinstance(effect_flag, bool):
             raise ContractInvalidError("effect_evidence_required must be boolean")
-        fields_raw = raw.get("required_fields")
-        if not isinstance(fields_raw, list) or any(
-            not isinstance(f, str) for f in fields_raw
-        ):
-            raise ContractInvalidError("required_fields must be an array of strings")
+        required_values = raw.get("required_values", {})
+        if not isinstance(required_values, dict):
+            raise ContractInvalidError("required_values must be an object")
         return cls(
             claim_type=claim,
-            required_fields=tuple(fields_raw),
+            required_fields=_as_str_list(raw, "required_fields", error=ContractInvalidError),
+            non_empty_fields=_as_str_list(raw, "non_empty_fields", error=ContractInvalidError),
+            required_values=required_values,
             freshness_mode=mode,
             max_age_seconds=max_age_raw,
             min_source_version=_as_opt_str(

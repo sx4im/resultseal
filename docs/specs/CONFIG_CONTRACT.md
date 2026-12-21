@@ -32,11 +32,46 @@ keys. An optional `$schema` string helps editors and is never fetched.
 | `source_ref` | An exact source identifier, 1–1,024 characters. |
 | `target_ref` | An exact target identifier, 1–1,024 characters. |
 
-Keys are checked for presence. A present key with a null value counts as
-present. A name like `customer.id` means a literal key. Validate nested
-structure, value types and business constraints in your integration. Source
-and target comparisons are case-sensitive string comparisons. Supply labels
-derived independently from the actual tool call.
+`required_fields` checks key presence. A key with a null value counts as
+present. Source and target comparisons are case-sensitive. Derive the
+observed labels independently from the actual tool call.
+
+## Optional field checks
+
+A list response can have the right keys while its results are empty or
+another page remains. This contract requires a populated `items` field
+and the boolean `false` in `has_more`.
+
+```json
+{
+  "schema_version": "1",
+  "claim_type": "read_complete",
+  "required_fields": [],
+  "non_empty_fields": ["items"],
+  "required_values": {"has_more": false},
+  "freshness": {"mode": "not_required"},
+  "source_ref": "api://orders",
+  "target_ref": "orders:list"
+}
+```
+
+Both options require their keys to be present. You can leave those keys
+out of `required_fields`. Each option accepts up to 64 top-level field names
+of 1–256 characters. A name like `customer.id` is a literal key.
+
+- `non_empty_fields` rejects null, empty or whitespace-only strings, `[]`
+  and `{}`. Zero, `false` and populated containers pass this check. For
+  example, `[null]` is populated. Validate element types separately.
+- `required_values` compares each value exactly with a boolean or a nonblank
+  string of 1–256 characters. The number `0` and string `"false"` both fail
+  a check for `false`. String comparisons preserve case and whitespace.
+  Quote strings such as `"42"` in YAML to keep their type.
+
+These checks apply only when declared. The caller still needs to verify
+the source, nested structure and business meaning. For example, a response
+with `has_more: false` alone cannot establish that earlier pages were read.
+See the [first-page fixture](../../fixtures/orders-first-page.yaml) and
+[rule order](PROMOTION_RULES.md).
 
 ## Freshness
 
@@ -63,7 +98,8 @@ Both `effect_observed` and `task_complete` require evidence. Your integration
 must verify the effect or completion independently, then supply a nonempty
 list of `evidence_refs` on the observation, alongside `body` or
 `structuredContent`. References inside the payload do not count. ResultSeal
-checks for references without following them or interpreting status values.
+checks that references exist without following them. To require a specific
+status, add `"required_values": {"status": "done"}` to the contract.
 For example, a queue receipt proves submission. For `task_complete`, verify
 the final outcome and reference that verification.
 

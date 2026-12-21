@@ -24,20 +24,24 @@ The first matching row decides. Rows above the last two block the claim.
 | The version is below the minimum | `stale` | `STALE_OBSERVATION` |
 | An age check cannot parse the supplied timestamp with a time zone | `unknown` | `SCHEMA_INVALID` |
 | The observation is too old or in the future | `stale` | `STALE_OBSERVATION` |
-| A top-level key required by the contract or MCP output schema is missing | `partial` | `MISSING_REQUIRED_FIELD` |
+| A top-level key named by `required_fields`, `non_empty_fields`, `required_values` or MCP output schema requirements is missing | `partial` | `MISSING_REQUIRED_FIELD` |
+| A value named by `non_empty_fields` is null, blank text, `[]` or `{}` | `partial` | `EMPTY_REQUIRED_FIELD` |
+| A value differs in type or value from a boolean or string declared in `required_values` | `partial` | `REQUIRED_VALUE_MISMATCH` |
 | Claim is `effect_observed` or `task_complete` and the envelope has no evidence references | `unverified_effect` | `UNVERIFIED_EFFECT` |
 | All checks pass for `not_found` | `not_found` | `SEALED_WITH_REQUIRED_EVIDENCE` |
 | All checks pass for any other claim | `sealed` | `SEALED_WITH_REQUIRED_EVIDENCE` |
 
-The JSON values `false` and `0` are usable scalar observations. A nonempty
-object containing an empty array is also populated. For example, the
-[Stripe case](../../fixtures/stripe-empty-list.yaml) blocks as `partial`
-because its list envelope lacks the required customer fields. Requiring
-only the `data` key would allow that response through.
+The JSON values `false` and `0` both count as populated. A nonempty object
+containing an empty array is also populated. In the
+[Stripe case](../../fixtures/stripe-empty-list.yaml), the response has
+`"object": "list"` and a `data` key. The contract names `data` in
+`non_empty_fields`, so `"data": []` blocks with `EMPTY_REQUIRED_FIELD`.
+Checking only for the presence of `data` would let that response through.
 
-For an effect or task claim, a payload such as `{"status":"pending"}`
-can satisfy a required `status` key. It still blocks without evidence.
-The caller must verify the outcome before supplying
+The [running task](../../fixtures/task-still-running.yaml) has an evidence
+reference, but its status is `running`. The contract requires `done`, so it
+blocks with `REQUIRED_VALUE_MISMATCH`. A matching status still requires the
+caller to verify the outcome and supply
 [evidence references](CONFIG_CONTRACT.md#absence-and-effects).
 
 To compare empty and explicitly absent records, run this from a checkout.

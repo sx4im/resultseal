@@ -85,8 +85,8 @@
         <a href="#playground">Playground</a>
         <a href="#why-schema-is-not-enough">What the contract adds</a>
         <a href="#quickstart">Quickstart</a>
-        <a href="#fixtures">Fixtures (22)</a>
-        <a href="#reason-codes">Reason Codes (12)</a>
+        <a href="#fixtures">Fixtures (25)</a>
+        <a href="#reason-codes">Reason Codes (14)</a>
       </div>
     </nav>
   </header>
@@ -410,7 +410,7 @@ codex plugin add resultseal@resultseal</code></pre>
       </section>
 
       <section class="doc-section" id="fixtures">
-        <h2>Replay examples (22)</h2>
+        <h2>Replay examples (25)</h2>
         <p>
           From a checkout, run <code>resultseal replay fixtures/</code> to compare each
           case with its expected outcome. A blocked result can be a passing test.
@@ -419,12 +419,12 @@ codex plugin add resultseal@resultseal</code></pre>
         </p>
         <div class="filter-bar">
           <div class="filter-group" role="group" aria-label="Filter fixtures by outcome">
-            <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All (22)</button>
-            <button type="button" class="filter-btn" data-filter="blocked" aria-pressed="false">Blocked (18)</button>
-            <button type="button" class="filter-btn" data-filter="sealed" aria-pressed="false">Sealed (3)</button>
+            <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All (25)</button>
+            <button type="button" class="filter-btn" data-filter="blocked" aria-pressed="false">Blocked (20)</button>
+            <button type="button" class="filter-btn" data-filter="sealed" aria-pressed="false">Sealed (4)</button>
             <button type="button" class="filter-btn" data-filter="rejected" aria-pressed="false">Rejected (1)</button>
           </div>
-          <span id="fixtureCount" class="filter-count" aria-live="polite">Showing 22 of 22 fixtures</span>
+          <span id="fixtureCount" class="filter-count" aria-live="polite">Showing 25 of 25 fixtures</span>
         </div>
         <div class="table-wrap">
           <table class="doc-table fixtures-table">
@@ -437,6 +437,24 @@ codex plugin add resultseal@resultseal</code></pre>
               </tr>
             </thead>
             <tbody>
+              <tr data-outcome="blocked">
+                <td data-label="Fixture"><code>orders-first-page.yaml</code></td>
+                <td data-label="Backend / Scenario">A page of orders with <code>has_more: true</code></td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
+                <td data-label="Playground"><a href="?preset=orders_first_page" class="preset-jump" data-preset="orders_first_page">Try example</a></td>
+              </tr>
+              <tr data-outcome="blocked">
+                <td data-label="Fixture"><code>task-still-running.yaml</code></td>
+                <td data-label="Backend / Scenario">An export with a poll record and <code>status: running</code></td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-blocked">partial / blocked</span></td>
+                <td data-label="Playground"><a href="?preset=task_running" class="preset-jump" data-preset="task_running">Try example</a></td>
+              </tr>
+              <tr data-outcome="sealed">
+                <td data-label="Fixture"><code>mcp-text-customer.yaml</code></td>
+                <td data-label="Backend / Scenario">JSON in MCP text with the requested customer ID and a name</td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-sealed">sealed / sealed</span></td>
+                <td data-label="Playground"><a href="?preset=mcp_text" class="preset-jump" data-preset="mcp_text">Try example</a></td>
+              </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>sql-empty-query.yaml</code></td>
                 <td data-label="Backend / Scenario">SQL query returning <code>[]</code></td>
@@ -575,7 +593,7 @@ codex plugin add resultseal@resultseal</code></pre>
       </section>
 
       <section class="doc-section" id="reason-codes">
-        <h2>Decision reason codes (12)</h2>
+        <h2>Decision reason codes (14)</h2>
         <dl class="reason-grid">
           <div class="reason-item">
             <dt class="reason-code">NO_DISPATCH</dt>
@@ -618,8 +636,16 @@ codex plugin add resultseal@resultseal</code></pre>
             <dd>The observation lacks a required top-level field or a required source version.</dd>
           </div>
           <div class="reason-item">
+            <dt class="reason-code">EMPTY_REQUIRED_FIELD</dt>
+            <dd>A field in <code>non_empty_fields</code> contains null, blank text, an empty list or an empty object.</dd>
+          </div>
+          <div class="reason-item">
+            <dt class="reason-code">REQUIRED_VALUE_MISMATCH</dt>
+            <dd>A field differs from the exact boolean or text in <code>required_values</code>. Check the value and its type.</dd>
+          </div>
+          <div class="reason-item">
             <dt class="reason-code">UNVERIFIED_EFFECT</dt>
-            <dd>The effect contract requires <code>evidence_refs</code> and none were supplied.</dd>
+            <dd>A write or completed task requires independent evidence. The caller supplied no <code>evidence_refs</code>.</dd>
           </div>
           <div class="reason-item">
             <dt class="reason-code">SEALED_WITH_REQUIRED_EVIDENCE</dt>

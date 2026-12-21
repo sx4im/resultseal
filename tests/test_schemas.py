@@ -71,6 +71,23 @@ def test_contract_schema_has_min_source_version() -> None:
         {"freshness": {"mode": "not_required", "max_age_seconds": 1}},
         {"min_source_version": ""},
         {"not_found_sentinel": ""},
+        {"non_empty_fields": None},
+        {"non_empty_fields": "data"},
+        {"non_empty_fields": [""]},
+        {"non_empty_fields": [1]},
+        {"non_empty_fields": ["x" * 257]},
+        {"non_empty_fields": ["data"] * 65},
+        {"required_values": None},
+        {"required_values": []},
+        {"required_values": {"": True}},
+        {"required_values": {"x" * 257: True}},
+        {"required_values": {"ok": 1}},
+        {"required_values": {"ok": None}},
+        {"required_values": {"ok": []}},
+        {"required_values": {"ok": {}}},
+        {"required_values": {"status": "  \n"}},
+        {"required_values": {"status": "x" * 257}},
+        {"required_values": {str(i): True for i in range(65)}},
         {"claim_type": "effect_observed", "effect_evidence_required": False},
         {"claim_type": "task_complete", "effect_evidence_required": False},
         {"claim_type": "task_complete", "effect_evidence_required": None},
@@ -91,6 +108,18 @@ def test_contract_schema_rejects_invalid_settings_like_the_model(change: dict[st
         jsonschema.validate(raw, _load_schema("contract.v1.json"))
     with pytest.raises(ContractInvalidError):
         Contract.from_dict(raw)
+
+
+def test_optional_field_limits_are_independent() -> None:
+    names = ["x" * 256, *(str(i) for i in range(63))]
+    raw = json.loads((EXAMPLES / "customer_contract.json").read_text(encoding="utf-8"))
+    raw["non_empty_fields"] = names
+    raw["required_values"] = {key: "a" * 256 for key in names}
+    raw["required_values"]["0"] = False
+    jsonschema.validate(raw, _load_schema("contract.v1.json"))
+    contract = Contract.from_dict(raw)
+    assert contract.non_empty_fields == tuple(names)
+    assert contract.required_values == raw["required_values"]
 
 
 @pytest.mark.parametrize("claim_type", ["effect_observed", "task_complete"])

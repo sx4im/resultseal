@@ -9,6 +9,14 @@ Branch on stable uppercase codes. Message text is diagnostic and can change.
 The [promotion table](PROMOTION_RULES.md) lists every decision code in order,
 including cases with two reasons. A blocked CLI check exits 1.
 
+The three field checks all produce the `partial` state.
+
+| Code | What to check |
+|---|---|
+| `MISSING_REQUIRED_FIELD` | A declared field is absent. For a missing source version the state is `unknown` and the second code is `STALE_OBSERVATION`. |
+| `EMPTY_REQUIRED_FIELD` | A field listed in `non_empty_fields` contains null, blank text, an empty array or an empty object. |
+| `REQUIRED_VALUE_MISMATCH` | A value differs from the exact boolean or string specified in `required_values`. |
+
 ## Rejected inputs
 
 A rejected input has no evaluated truth state. In Python, catch

@@ -1,0 +1,23 @@
+fixture_version: 1
+name: mcp-text-customer
+claim_type: found
+contract:
+  schema_version: "1"
+  claim_type: found
+  required_fields: []
+  non_empty_fields: [name]
+  required_values: {customer_id: "42"}
+  freshness: {mode: not_required}
+  source_ref: mcp://crm
+  target_ref: customer:42
+input:
+  kind: mcp
+  source_ref: mcp://crm
+  target_ref: customer:42
+  content:
+    - type: text
+      text: '{"customer_id":"42","name":"Ada"}'
+expected:
+  truth_state: sealed
+  decision: sealed
+  reason_codes: [SEALED_WITH_REQUIRED_EVIDENCE]

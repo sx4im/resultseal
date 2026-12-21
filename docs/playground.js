@@ -10,6 +10,7 @@ const FRESHNESS_MODES = ["not_required", "source_version", "max_age_seconds"];
 const CONTRACT_KEYS = [
   "$schema", "schema_version", "claim_type", "required_fields", "freshness", "min_source_version",
   "source_ref", "target_ref", "not_found_sentinel", "effect_evidence_required",
+  "non_empty_fields", "required_values",
 ];
 const REQUIRED_CONTRACT_KEYS = [
   "schema_version", "claim_type", "required_fields", "freshness", "source_ref", "target_ref",
@@ -31,6 +32,8 @@ const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 const isInt = (v) => typeof v === "number" && Number.isInteger(v);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const validString = (v, max) => typeof v === "string" && v.length > 0 && Array.from(v).length <= max;
+// Match Python str.lstrip(), including U+0085 and the four ASCII separators.
+const stripLeft = (text) => text.replace(/^[\p{White_Space}\u001c-\u001f]+/u, "");
 
 function parseDocument(text) {
   const limit = 131072;
@@ -89,6 +92,26 @@ function walkBounds(value) {
   walk(value, 1);
 }
 
+function fieldChecks(raw) {
+  function names(key, fields) {
+    if (!Array.isArray(fields) || fields.length > 64 || fields.some((f) => !validString(f, 256))) {
+      throw new InputError("CONTRACT_INVALID", key + " needs up to 64 field names of 1..256 characters");
+    }
+    return fields;
+  }
+  const present = names("required_fields", raw.required_fields);
+  const nonEmpty = names("non_empty_fields", has(raw, "non_empty_fields") ? raw.non_empty_fields : []);
+  const values = has(raw, "required_values") ? raw.required_values : {};
+  if (!isObject(values)) throw new InputError("CONTRACT_INVALID", "required_values must be an object");
+  const exact = names("required_values", Object.keys(values));
+  for (const value of Object.values(values)) {
+    if (typeof value !== "boolean" && (!validString(value, 256) || !stripLeft(value))) {
+      throw new InputError("CONTRACT_INVALID", "Expected a boolean or nonblank string of 1..256 characters");
+    }
+  }
+  return { required: [...present, ...nonEmpty, ...exact], nonEmpty, values };
+}
+
 function loadContract(raw) {
   const invalid = (message) => new InputError("CONTRACT_INVALID", message);
   if (!isObject(raw)) throw invalid("contract must be an object");
@@ -110,15 +133,6 @@ function loadContract(raw) {
   const maxAge = freshness.max_age_seconds ?? null;
   if (maxAge !== null && !isInt(maxAge)) throw invalid("max_age_seconds must be an integer or null");
   if (!CLAIM_TYPES.includes(raw.claim_type)) throw invalid("claim_type is not a declared claim class");
-
-  const fields = raw.required_fields;
-  if (!Array.isArray(fields) || fields.some((f) => typeof f !== "string")) {
-    throw invalid("required_fields must be an array of strings");
-  }
-  if (fields.length > 64) throw invalid("required_fields exceeds 64 items");
-  if (fields.some((f) => !validString(f, 256))) {
-    throw invalid("required_fields entries must be 1..256 characters");
-  }
 
   const optionalString = (key) => {
     const value = raw[key] ?? null;
@@ -142,7 +156,7 @@ function loadContract(raw) {
 
   const contract = {
     claim_type: raw.claim_type,
-    required_fields: fields,
+    fields: fieldChecks(raw),
     freshness_mode: freshness.mode,
     max_age_seconds: maxAge,
     min_source_version: optionalString("min_source_version"),
@@ -183,9 +197,6 @@ function mcpContentText(content) {
     .map((block) => block.text);
   return parts.length ? parts.join("\n") : null;
 }
-
-// Match Python str.lstrip(), including U+0085 and the four ASCII separators.
-const stripLeft = (text) => text.replace(/^[\p{White_Space}\u001c-\u001f]+/u, "");
 
 function missingSchemaFields(schema, payload) {
   if (schema === undefined) return false;
@@ -453,9 +464,16 @@ function evaluate(envelope, payload, contract, nowMs) {
     }
   }
 
+  const { required, nonEmpty, values } = contract.fields;
   if (has(envelope.metadata, "missing_schema_fields") ||
-      contract.required_fields.some((name) => !isObject(payload) || !has(payload, name))) {
+      required.some((name) => !isObject(payload) || !has(payload, name))) {
     return blocked("partial", "MISSING_REQUIRED_FIELD");
+  }
+  if (nonEmpty.some((name) => unusable(payload[name]))) {
+    return blocked("partial", "EMPTY_REQUIRED_FIELD");
+  }
+  if (Object.entries(values).some(([name, value]) => payload[name] !== value)) {
+    return blocked("partial", "REQUIRED_VALUE_MISMATCH");
   }
   if (contract.requiresEvidence && envelope.evidence_refs.length === 0) {
     return blocked("unverified_effect", "UNVERIFIED_EFFECT");
@@ -479,6 +497,66 @@ function evaluateObservation(raw, rawContract, now = new Date()) {
 }
 
 const PRESETS = {
+  orders_first_page: {
+    label: "Order list with another page",
+    expect: "blocked",
+    raw: {
+      kind: "json",
+      source_ref: "api://orders",
+      target_ref: "orders:list",
+      body: { items: [{ id: "1" }], has_more: true, next_cursor: "abc" },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "read_complete",
+      required_fields: ["items"],
+      required_values: { has_more: false },
+      freshness: { mode: "not_required" },
+      source_ref: "api://orders",
+      target_ref: "orders:list",
+    },
+  },
+  task_running: {
+    label: "Job still running",
+    expect: "blocked",
+    raw: {
+      kind: "http_json",
+      status_code: 200,
+      source_ref: "api://exports",
+      target_ref: "job:27",
+      evidence_refs: ["audit://jobs/27/poll/3"],
+      body: { job_id: "27", status: "running" },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "task_complete",
+      required_fields: [],
+      required_values: { status: "done", job_id: "27" },
+      freshness: { mode: "not_required" },
+      source_ref: "api://exports",
+      target_ref: "job:27",
+    },
+  },
+  mcp_text: {
+    label: "Customer in MCP text",
+    expect: "sealed",
+    raw: {
+      kind: "mcp",
+      source_ref: "mcp://crm",
+      target_ref: "customer:42",
+      content: [{ type: "text", text: '{"customer_id":"42","name":"Ada"}' }],
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "found",
+      required_fields: [],
+      non_empty_fields: ["name"],
+      required_values: { customer_id: "42" },
+      freshness: { mode: "not_required" },
+      source_ref: "mcp://crm",
+      target_ref: "customer:42",
+    },
+  },
   empty_sql: {
     label: "Empty SQL result",
     expect: "blocked",
@@ -649,7 +727,8 @@ const PRESETS = {
     contract: {
       schema_version: "1",
       claim_type: "found",
-      required_fields: ["user_id", "email"],
+      required_fields: [],
+      non_empty_fields: ["data"],
       freshness: { mode: "not_required" },
       source_ref: "fixture://graphql",
       target_ref: "users:id:42",
@@ -668,7 +747,8 @@ const PRESETS = {
     contract: {
       schema_version: "1",
       claim_type: "found",
-      required_fields: ["customer_id", "name"],
+      required_fields: ["Count"],
+      non_empty_fields: ["Items"],
       freshness: { mode: "not_required" },
       source_ref: "aws://dynamodb/customers",
       target_ref: "customer:42",
@@ -693,7 +773,9 @@ const PRESETS = {
     contract: {
       schema_version: "1",
       claim_type: "found",
-      required_fields: ["id", "email"],
+      required_fields: [],
+      non_empty_fields: ["data"],
+      required_values: { object: "list" },
       freshness: { mode: "not_required" },
       source_ref: "stripe://v1/customers",
       target_ref: "customer:ada@example.com",

@@ -191,6 +191,51 @@ def test_contract_roundtrip_json() -> None:
     assert restored == c
 
 
+def test_optional_field_checks_do_not_change_existing_contract_documents() -> None:
+    raw = contract().to_dict()
+    assert "non_empty_fields" not in raw
+    assert "required_values" not in raw
+    explicit = Contract.from_dict({**raw, "non_empty_fields": [], "required_values": {}})
+    assert explicit == contract()
+    assert explicit.to_dict() == raw
+
+
+def test_required_values_are_a_hashable_contract_snapshot() -> None:
+    original = {"ok": True, "status": "done"}
+    c = contract(non_empty_fields=("items",), required_values=MappingProxyType(original))
+    original.clear()
+    assert c.required_values == {"ok": True, "status": "done"}
+    with pytest.raises(TypeError):
+        c.required_values["ok"] = False  # type: ignore[index]
+    restored = Contract.from_dict(json.loads(json.dumps(c.to_dict())))
+    assert {c: 1}[restored] == 1
+    assert c != contract(non_empty_fields=("items",), required_values={"ok": False})
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"non_empty_fields": ["data"]},
+        {"non_empty_fields": (None,)},
+        {"non_empty_fields": ("",)},
+        {"non_empty_fields": ("x" * 257,)},
+        {"non_empty_fields": ("data",) * 65},
+        {"required_values": None},
+        {"required_values": [("ok", True)]},
+        {"required_values": {1: True}},
+        {"required_values": {"": False}},
+        {"required_values": {"x" * 257: False}},
+        {"required_values": {"ok": 1}},
+        {"required_values": {"ok": " "}},
+        {"required_values": {"ok": "x" * 257}},
+        {"required_values": {str(i): True for i in range(65)}},
+    ],
+)
+def test_direct_contract_validates_field_checks(invalid: dict[str, object]) -> None:
+    with pytest.raises(ContractInvalidError):
+        contract(**invalid)
+
+
 @pytest.mark.parametrize(
     "claim_type, required",
     [

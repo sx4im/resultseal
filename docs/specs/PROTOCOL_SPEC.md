@@ -8,13 +8,13 @@
 | `dispatched` | The request was sent to a tool. |
 | `transported` | A response arrived without transport failure. |
 | `observed` | A parseable observation was extracted from an identified source. |
-| `complete` | Required fields for the contract are present. |
+| `complete` | The response satisfies the contract's field requirements. |
 | `empty` | No usable observation was returned and no explicit not-found proof exists. |
 | `not_found` | The source returned an explicit contract-approved absence sentinel. |
-| `partial` | Some fields arrived but required fields are missing. |
+| `partial` | A field is missing, empty where a value was required, or different from a declared value. |
 | `stale` | The version is too old or the timestamp falls outside the permitted interval. |
 | `source_mismatch` | Source or target differs from the contract. |
-| `unverified_effect` | A write response claims success but lacks required effect evidence. |
+| `unverified_effect` | A write or task completion lacks independent evidence references. |
 | `transport_error` | The transport layer reported failure. |
 | `parse_error` | The response could not be parsed under the contract. |
 | `unknown` | The available evidence is insufficient to classify the result safely. |

@@ -573,3 +573,24 @@ Convert temporal payload values to ISO strings after evaluation so that a
 date cannot satisfy a string sentinel by accident. Reject overflowing time
 zone offsets before the date parser can normalize them. Match Python's
 whitespace and decimal-digit handling in the playground.
+
+## D55 — 2026-12-21 — Check populated fields, exact values and large JSON responses
+
+Keep `required_fields` as a presence check. Support two optional v1
+settings for cases where the presence of a key is insufficient. A key in
+`non_empty_fields` must have a usable value. A key in `required_values`
+must equal the named boolean or string, with matching type. Apply field
+checks after freshness and before effect evidence. Check missing keys
+first, then empty values, then mismatches. All three block as `partial`.
+Omit empty settings when serializing to preserve existing contracts.
+
+This addresses [unfinished reads](https://github.com/sx4im/resultseal/discussions/43)
+and [empty results inside an object](https://github.com/sx4im/resultseal/discussions/45)
+without guessing how a backend paginates. The caller still needs to collect
+every page and verify the meaning of a terminal status.
+
+For [large JSON responses](https://github.com/sx4im/resultseal/discussions/44),
+offer `parse_json_body` for objects and arrays. Bound the document before
+decoding and each field after decoding. Preserve normal limits on strings
+in the envelope and the existing distinction between invalid input and a
+blocked decision.

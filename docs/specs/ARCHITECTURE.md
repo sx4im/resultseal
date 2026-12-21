@@ -23,6 +23,7 @@ deterministic report and stable CLI exit code
 | Module | Responsibility | Must not do |
 |---|---|---|
 | `models.py` | Typed enums and immutable envelope models | Perform I/O or policy decisions |
+| `safeio.py` | Bound local input, parse JSON bodies and load restricted YAML | Fetch remote resources or treat parsing as verification |
 | `normalize.py` | Normalize [supported inputs](ADAPTERS.md) | Declare semantic success merely from transport status |
 | `rules.py` | Pure promotion and reason-code logic | Call network services or models |
 | `contracts.py` | Load and validate declarative contracts | Evaluate arbitrary expressions |

@@ -28,6 +28,9 @@ See the [contributor guide](../../CONTRIBUTING.md#add-a-fixture) to add one.
 | `bare-json-payload.yaml` | `empty` | Block because the payload belongs under `body`. |
 | `empty-body-effect.yaml` | `empty` | Block because the response body is empty. |
 | `effect-with-recorded-facts.yaml` | `sealed` | Seal under this contract because the status was recorded and an evidence reference supplied. |
+| `orders-first-page.yaml` | `partial` | Block a complete read while `has_more` is true (`REQUIRED_VALUE_MISMATCH`). |
+| `task-still-running.yaml` | `partial` | A poll record cannot satisfy the required status of `done` (`REQUIRED_VALUE_MISMATCH`). |
+| `mcp-text-customer.yaml` | `sealed` | Decode the MCP text, check the exact customer ID and require a populated name. |
 
 ## Real-world backends
 
@@ -36,9 +39,9 @@ See the [contributor guide](../../CONTRIBUTING.md#add-a-fixture) to add one.
 | `sql-empty-query.yaml` | SQL query returning no rows (`[]`) | `empty` | Block because zero rows alone cannot establish absence. |
 | `redis-nil-response.yaml` | Redis `GET` key miss (`nil`) | `empty` | Block because a cache miss leaves existence unresolved. |
 | `elasticsearch-zero-hits.yaml` | Search with `hits.total.value: 0` | `partial` | Block (`MISSING_REQUIRED_FIELD`). The zero-hit envelope lacks the required fields. |
-| `dynamodb-empty-query.yaml` | DynamoDB `Query` with `Items: []`, `Count: 0` | `partial` | Block (`MISSING_REQUIRED_FIELD`). The response lacks the required record fields. |
-| `graphql-error-200.yaml` | GraphQL HTTP 200 with `data: null` and `errors` | `partial` | Block (`MISSING_REQUIRED_FIELD`). This contract requires `user_id` and `email`. |
+| `dynamodb-empty-query.yaml` | DynamoDB `Query` with `Items: []`, `Count: 0` | `partial` | Block (`EMPTY_REQUIRED_FIELD`). A count is present but the list is empty. |
+| `graphql-error-200.yaml` | GraphQL HTTP 200 with `data: null` and `errors` | `partial` | Block (`EMPTY_REQUIRED_FIELD`). This contract requires populated `data`. |
 | `http-404-structured-error.yaml` | HTTP 404 with a JSON error body | `unknown` | Block (`TRANSPORT_FAILED`). This status fails the transport check. |
 | `slack-ok-false-200.yaml` | Slack Web API HTTP 200 with `ok: false` and `error` | `partial` | Block (`MISSING_REQUIRED_FIELD`). The channel field is missing. |
 | `kubectl-no-resources.yaml` | `kubectl get pods -l app=api` exiting 0 with empty stdout and `No resources found` on stderr | `empty` | Block (`EMPTY_WITHOUT_NOT_FOUND_SENTINEL`). The command returned no payload. |
-| `stripe-empty-list.yaml` | Stripe list endpoint HTTP 200 with `object: list` and `data: []` | `partial` | Block (`MISSING_REQUIRED_FIELD`). The list envelope lacks the required customer ID and email. |
+| `stripe-empty-list.yaml` | Stripe list endpoint HTTP 200 with `object: list` and `data: []` | `partial` | Block (`EMPTY_REQUIRED_FIELD`). The response has the right object type but contains no customers. |

@@ -1,0 +1,22 @@
+fixture_version: 1
+name: task-still-running
+claim_type: task_complete
+contract:
+  schema_version: "1"
+  claim_type: task_complete
+  required_fields: []
+  required_values: {status: done, job_id: "27"}
+  freshness: {mode: not_required}
+  source_ref: api://exports
+  target_ref: job:27
+input:
+  kind: http_json
+  status_code: 200
+  source_ref: api://exports
+  target_ref: job:27
+  evidence_refs: ["audit://jobs/27/poll/3"]
+  body: {job_id: "27", status: running}
+expected:
+  truth_state: partial
+  decision: blocked
+  reason_codes: [REQUIRED_VALUE_MISMATCH]

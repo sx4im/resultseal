@@ -23,10 +23,10 @@ from typing import TypeVar, cast
 
 from resultseal.canonical import content_hash
 from resultseal.errors import ParseFailedError, SchemaInvalidError
-from resultseal.limits import Limits, check_size
+from resultseal.limits import Limits
 from resultseal.models import JsonScalar, JsonValue, ObservationEnvelope, TransportState, TruthState
 from resultseal.rules import ReferenceClock, format_clock
-from resultseal.safeio import load_json, load_yaml
+from resultseal.safeio import load_json, load_yaml, parse_json_body
 
 _KINDS = frozenset({"http_json", "json", "yaml", "mcp", "stdio", "claim_only"})
 
@@ -225,13 +225,7 @@ def parse_mcp_text(text: str) -> JsonValue:
     """Decode a serialized object or array without treating broken JSON as plain text."""
     if not text.lstrip().startswith(("{", "[")):
         return text
-    limits = Limits()
-    check_size(len(text), limits)
-    try:
-        data = text.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        raise SchemaInvalidError("MCP text must be valid UTF-8") from exc
-    return load_json(data, limits)
+    return parse_json_body(text)
 
 
 def _normalize_mcp(

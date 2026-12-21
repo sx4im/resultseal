@@ -270,6 +270,41 @@ def test_playground_mcp_text_matches_the_python_adapter() -> None:
 
 
 @requires_node
+def test_playground_matches_literal_field_checks() -> None:
+    contract = {
+        **BOUNDARY_CONTRACT,
+        "non_empty_fields": ["items"],
+        "required_values": {"has_more": False, "phase": "done"},
+    }
+    body = {"items": [1], "has_more": False, "phase": "done"}
+    raw = {"source_ref": "s", "target_ref": "t", "body": body}
+    cases: list[tuple[Document, Document]] = [
+        (raw, contract),
+        ({**raw, "body": {"items": []}}, contract),
+        ({**raw, "body": {**body, "phase": " done"}}, contract),
+        ({**raw, "body": {**body, "items": [], "has_more": True}}, contract),
+        (
+            {**raw, "body": {"__proto__": "ok"}},
+            {**BOUNDARY_CONTRACT, "required_values": {"__proto__": "ok"}},
+        ),
+        (raw, {**contract, "non_empty_fields": ["items"] * 65}),
+        (raw, {**contract, "non_empty_fields": None}),
+        (raw, {**contract, "non_empty_fields": [""]}),
+        (raw, {**contract, "required_values": {str(i): True for i in range(65)}}),
+        (raw, {**contract, "required_values": None}),
+        (raw, {**contract, "required_values": []}),
+    ]
+    value: object
+    for value in (None, [], {}, "", " \n", "\u0085", False, 0):
+        cases.append(({**raw, "body": {**body, "items": value}}, contract))
+    for value in (True, 0, 1, None, "false"):
+        cases.append(({**raw, "body": {**body, "has_more": value}}, contract))
+    for value in (None, [], {}, "", " \n", "\u0085", "x" * 257, 0, 1):
+        cases.append((raw, {**contract, "required_values": {"phase": value}}))
+    _assert_parity(cases)
+
+
+@requires_node
 def test_playground_editor_handles_ambiguous_json_and_timestamp_boundaries() -> None:
     assert NODE is not None
     script = r"""
@@ -297,7 +332,9 @@ def test_playground_editor_handles_ambiguous_json_and_timestamp_boundaries() -> 
 def test_playground_presets_match_engine_and_their_labels() -> None:
     presets = _run_node([])["presets"]
     assert isinstance(presets, dict) and presets
-    assert "stripe_empty_list" in presets
+    assert {"stripe_empty_list", "orders_first_page", "task_running", "mcp_text"} <= presets.keys()
+    html = (REPO_ROOT / "docs/index.html").read_text(encoding="utf-8")
+    assert set(re.findall(r'\?preset=([\w-]+)', html)) <= presets.keys()
     cases = [(p["raw"], p["contract"]) for p in presets.values()]
     results = _run_node(cases)["results"]
     assert isinstance(results, list)
@@ -363,6 +400,17 @@ def test_fixture_catalog_and_page_counts_match_the_replay_suite() -> None:
     assert f"All ({total})" in html
     assert f"Showing {total} of {total} fixtures" in html
     assert f"Fixtures ({total})" in html
+
+
+def test_playground_explains_each_decision_reason() -> None:
+    docs = REPO_ROOT / "docs"
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    rules = (docs / "specs" / "PROMOTION_RULES.md").read_text(encoding="utf-8")
+    codes = set(re.findall(r"`([A-Z]+(?:_[A-Z]+)+)`", rules))
+    displayed = re.findall(r'<dt class="reason-code">(\w+)</dt>', html)
+    assert sorted(displayed) == sorted(codes)
+    assert f"Reason Codes ({len(codes)})" in html
+    assert f"Decision reason codes ({len(codes)})" in html
 
 
 @requires_node

@@ -1,0 +1,23 @@
+fixture_version: 1
+name: orders-first-page
+claim_type: read_complete
+contract:
+  schema_version: "1"
+  claim_type: read_complete
+  required_fields: [items]
+  required_values: {has_more: false}
+  freshness: {mode: not_required}
+  source_ref: api://orders
+  target_ref: orders:list
+input:
+  kind: json
+  source_ref: api://orders
+  target_ref: orders:list
+  body:
+    items: [{id: "1"}]
+    has_more: true
+    next_cursor: abc
+expected:
+  truth_state: partial
+  decision: blocked
+  reason_codes: [REQUIRED_VALUE_MISMATCH]

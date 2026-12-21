@@ -5,11 +5,26 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "claim_type", "required_fields", "freshness", "source_ref", "target_ref"],
+  "$defs": {
+    "fieldName": {"type": "string", "minLength": 1, "maxLength": 256},
+    "fieldNames": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/fieldName"}}
+  },
   "properties": {
     "$schema": {"type": "string"},
     "schema_version": {"const": "1"},
     "claim_type": {"enum": ["found", "not_found", "read_complete", "effect_observed", "task_complete"]},
-    "required_fields": {"type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1, "maxLength": 256}},
+    "required_fields": {"$ref": "#/$defs/fieldNames"},
+    "non_empty_fields": {"$ref": "#/$defs/fieldNames"},
+    "required_values": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {"$ref": "#/$defs/fieldName"},
+      "additionalProperties": {
+        "type": ["boolean", "string"],
+        "pattern": "\\S",
+        "maxLength": 256
+      }
+    },
     "freshness": {
       "type": "object",
       "additionalProperties": false,

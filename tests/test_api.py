@@ -46,6 +46,73 @@ def test_seal_returns_the_verified_payload() -> None:
     assert resultseal.seal(_customer(record), CONTRACT, now=NOW) == record
 
 
+@pytest.mark.parametrize("kind", ["json", "http_json"])
+def test_parse_json_body_checks_large_documents_per_field(kind: str) -> None:
+    history = [{"id": str(i), "note": "x" * 200} for i in range(90)]
+    customer = {"customer_id": "42", "name": "Ada", "history": history}
+    text = json.dumps(customer)
+    raw = _customer(text)
+    if kind == "http_json":
+        raw.update(kind=kind, status_code=200)
+    with pytest.raises(LimitExceededError):
+        resultseal.check(raw, CONTRACT, now=NOW)
+
+    expected = resultseal.check({**raw, "body": customer}, CONTRACT, now=NOW)
+    for data in (text, text.encode("utf-8")):
+        parsed = resultseal.parse_json_body(data)
+        result = resultseal.check({**raw, "body": parsed}, CONTRACT, now=NOW)
+        assert result.sealed and result.payload == customer
+        assert result.record() == expected.record()
+
+
+def test_parsing_empty_json_does_not_seal_it() -> None:
+    body = resultseal.parse_json_body(b"[]")
+    result = resultseal.check(_customer(body), CONTRACT, now=NOW)
+    assert result.reason_codes == ("EMPTY_WITHOUT_NOT_FOUND_SENTINEL",)
+
+
+@pytest.mark.parametrize("data", ["null", "false", "42", '"{}"', '"plain text"'])
+def test_parse_json_body_rejects_scalars(data: str) -> None:
+    with pytest.raises(SchemaInvalidError):
+        resultseal.parse_json_body(data)
+
+
+def test_parse_json_body_rejects_non_text_inputs() -> None:
+    with pytest.raises(SchemaInvalidError):
+        resultseal.parse_json_body({})  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("data", ["{broken", b'{"x":1,"x":2}', "[NaN]", b"\xff"])
+def test_parse_json_body_rejects_malformed_documents(data: str | bytes) -> None:
+    with pytest.raises(ParseFailedError):
+        resultseal.parse_json_body(data)
+
+
+def test_parse_json_body_bounds_text_before_and_after_encoding() -> None:
+    with pytest.raises(SchemaInvalidError):
+        resultseal.parse_json_body('["\ud800"]')
+    with pytest.raises(LimitExceededError):
+        resultseal.parse_json_body('["\ud800"]', limits=Limits(max_file_bytes=4))
+    with pytest.raises(LimitExceededError):
+        resultseal.parse_json_body('["é"]', limits=Limits(max_file_bytes=5))
+    assert resultseal.parse_json_body('["é"]', limits=Limits(max_file_bytes=6)) == ["é"]
+
+
+@pytest.mark.parametrize(
+    ("data", "limits"),
+    [
+        (b"[0]", Limits(max_file_bytes=2)),
+        ('{"long":1}', Limits(max_string_chars=3)),
+        ('["long"]', Limits(max_string_chars=3)),
+        ("[[0]]", Limits(max_depth=2)),
+        ("[0,1]", Limits(max_nodes=2)),
+    ],
+)
+def test_parse_json_body_honors_custom_limits(data: str | bytes, limits: Limits) -> None:
+    with pytest.raises(LimitExceededError):
+        resultseal.parse_json_body(data, limits=limits)
+
+
 def _yaml_customer(value: str) -> dict[str, object]:
     return {
         "kind": "yaml",

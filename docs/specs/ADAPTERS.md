@@ -35,6 +35,44 @@ to `@seal_tool` must agree with the resolved HTTP target.
 The contract's target serves as a fallback only when the tool and decorator
 both omit the target.
 
+### Large JSON bodies in Python
+
+A string passed directly in `body` counts as one field. The default limit
+is 16,384 characters. If your HTTP client returns a larger serialized object
+or array, pass the text or bytes to `resultseal.parse_json_body` first.
+It accepts up to 131,072 bytes by default and applies the string limit to
+each decoded key and value.
+
+```python
+import json
+import resultseal
+
+contract = resultseal.load_contract({
+    "schema_version": "1",
+    "claim_type": "found",
+    "required_fields": ["customer_id", "name"],
+    "freshness": {"mode": "not_required"},
+    "source_ref": "crm://customers",
+    "target_ref": "customer:42",
+})
+history = [{"id": str(i), "note": "x" * 200} for i in range(90)]
+text = json.dumps({"customer_id": "42", "name": "Ada", "history": history})
+response = {
+    "kind": "http_json",
+    "status_code": 200,
+    "source_ref": "crm://customers",
+    "target_ref": "customer:42",
+    "body": resultseal.parse_json_body(text),
+}
+print(resultseal.check(response, contract).decision)  # sealed
+```
+
+The helper rejects scalars, malformed JSON, duplicate keys and oversized
+documents with a `ResultSealError`. Parsing alone makes no decision.
+`check` still applies limits to the complete response and evaluates the
+contract. To use custom bounds, pass the same `limits=` argument to both
+calls. In CLI and playground input, supply the object or array directly.
+
 ## MCP
 
 Set `kind: mcp` for flat text, snake_case fields or ambiguous content.

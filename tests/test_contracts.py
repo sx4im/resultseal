@@ -100,11 +100,15 @@ def test_yaml_and_json_twins_load_identically(tmp_path) -> None:  # type: ignore
     json_path = tmp_path / "c.json"
     yaml_path = tmp_path / "c.yaml"
     payload = minimal_contract()
+    payload["non_empty_fields"] = ["status"]
+    payload["required_values"] = {"ok": True, "status": "NOT_FOUND"}
     json_path.write_text(json.dumps(payload), encoding="utf-8")
     yaml_path.write_text(
         "schema_version: '1'\n"
         "claim_type: not_found\n"
         "required_fields: []\n"
+        "non_empty_fields: [status]\n"
+        "required_values: {ok: true, status: NOT_FOUND}\n"
         "freshness:\n  mode: not_required\n"
         "source_ref: fixture://directory\n"
         "target_ref: customer:42\n"

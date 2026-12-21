@@ -248,6 +248,73 @@ def test_non_dict_payload_with_required_fields_is_partial() -> None:
     assert result.truth_state is TruthState.PARTIAL
 
 
+@pytest.mark.parametrize("value", [None, "", "  \t", [], {}])
+def test_non_empty_fields_are_stricter_than_presence(value: object) -> None:
+    observation = env(source_version="revision-17")
+    payload = {"data": value}
+    presence = read_contract(required_fields=("data",))
+    assert evaluate(observation, payload, presence, CLOCK).decision is Decision.SEALED
+    strict = read_contract(required_fields=(), non_empty_fields=("data",))
+    result = evaluate(observation, payload, strict, CLOCK)
+    assert result.decision is Decision.BLOCKED
+    assert result.truth_state is TruthState.PARTIAL
+    assert result.reason_codes == ("EMPTY_REQUIRED_FIELD",)
+
+
+@pytest.mark.parametrize("value", [False, 0, "0", [None], {"id": None}])
+def test_non_empty_fields_check_only_top_level_values(value: object) -> None:
+    contract = read_contract(required_fields=(), non_empty_fields=("customer.id",))
+    result = evaluate(env(source_version="revision-17"), {"customer.id": value}, contract, CLOCK)
+    assert result.decision is Decision.SEALED
+
+
+@pytest.mark.parametrize(
+    "expected, actual",
+    [
+        (True, 1),
+        (False, 0),
+        (True, "true"),
+        ("true", True),
+        ("done", "Done"),
+        ("done", "done "),
+        (False, None),
+        (True, False),
+        ("done", {}),
+    ],
+)
+def test_required_values_match_exactly(expected: bool | str, actual: object) -> None:
+    contract = read_contract(required_fields=(), required_values={"status": expected})
+    result = evaluate(env(source_version="revision-17"), {"status": actual}, contract, CLOCK)
+    assert result.decision is Decision.BLOCKED
+    assert result.truth_state is TruthState.PARTIAL
+    assert result.reason_codes == ("REQUIRED_VALUE_MISMATCH",)
+
+
+def test_field_checks_follow_freshness_and_precede_effect_evidence() -> None:
+    contract = read_contract(
+        claim_type=ClaimType.TASK_COMPLETE,
+        required_fields=(),
+        non_empty_fields=("data",),
+        required_values={"status": "done", "more": False},
+    )
+    fresh = env(source_version="revision-17")
+    stale = env(source_version="revision-1")
+    assert evaluate(stale, {"data": []}, contract, CLOCK).truth_state is TruthState.STALE
+    for payload, reason in [
+        ("text", "MISSING_REQUIRED_FIELD"),
+        ({"status": "pending", "more": True}, "MISSING_REQUIRED_FIELD"),
+        ({"data": [], "status": "pending"}, "MISSING_REQUIRED_FIELD"),
+        ({"data": [], "status": "pending", "more": True}, "EMPTY_REQUIRED_FIELD"),
+        ({"data": [1], "status": "pending", "more": False}, "REQUIRED_VALUE_MISMATCH"),
+        ({"data": [1], "status": "done", "more": True}, "REQUIRED_VALUE_MISMATCH"),
+        ({"data": [1], "status": "done", "more": False}, "UNVERIFIED_EFFECT"),
+    ]:
+        assert evaluate(fresh, payload, contract, CLOCK).reason_codes == (reason,)
+    verified = env(source_version="revision-17", evidence_refs=("readback:job",))
+    complete = {"data": [1], "status": "done", "more": False}
+    assert evaluate(verified, complete, contract, CLOCK).decision is Decision.SEALED
+
+
 @pytest.mark.parametrize("claim_type", [ClaimType.EFFECT_OBSERVED, ClaimType.TASK_COMPLETE])
 def test_effect_claim_needs_evidence_outside_the_payload(claim_type: ClaimType) -> None:
     contract = read_contract(

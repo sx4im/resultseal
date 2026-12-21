@@ -22,6 +22,7 @@ from resultseal.errors import (
     LimitExceededError,
     ParseFailedError,
     PathEscapeError,
+    SchemaInvalidError,
     UnsafeInputError,
 )
 from resultseal.limits import Limits, check_size, walk_bounds
@@ -60,6 +61,32 @@ def load_json(data: bytes, limits: Limits) -> JsonValue:
 
 def _reject_json_constant(value: str) -> None:
     raise ParseFailedError("non-finite constants are not valid JSON", detail=value)
+
+
+def parse_json_body(
+    data: str | bytes, *, limits: Limits | None = None
+) -> dict[str, JsonValue] | list[JsonValue]:
+    """Parse a bounded JSON object or array for a tool response's body.
+
+    The encoded document has a byte limit. String limits apply to individual
+    keys and values after decoding. Pass the result to check or seal for a
+    contract decision.
+    """
+    bounds = limits if limits is not None else Limits()
+    if isinstance(data, str):
+        # Each character needs at least one byte. Bound the allocation before encoding.
+        check_size(len(data), bounds)
+        try:
+            data = data.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise SchemaInvalidError("JSON body must be valid UTF-8") from exc
+    elif not isinstance(data, bytes):
+        raise SchemaInvalidError("JSON body must be text or bytes")
+    document = load_json(data, bounds)
+    # A decoded string in body would be interpreted as a second JSON document.
+    if not isinstance(document, (dict, list)):
+        raise SchemaInvalidError("JSON body must contain an object or array")
+    return document
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):  # type: ignore[misc]

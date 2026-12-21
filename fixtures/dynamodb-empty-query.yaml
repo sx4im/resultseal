@@ -4,9 +4,8 @@ claim_type: found
 contract:
   schema_version: "1"
   claim_type: found
-  required_fields:
-    - customer_id
-    - name
+  required_fields: [Count]
+  non_empty_fields: [Items]
   freshness:
     mode: not_required
   min_source_version: null
@@ -27,4 +26,4 @@ expected:
   truth_state: partial
   decision: blocked
   reason_codes:
-    - MISSING_REQUIRED_FIELD
+    - EMPTY_REQUIRED_FIELD

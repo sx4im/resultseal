@@ -26,9 +26,10 @@ observations. Treat all three as trusted inputs to the decision.
 
 1. **Origin.** Populate source and target from the actual exchange. A caller
    that copies expected labels into an observation can hide a wrong target.
-2. **Meaning.** Check types, nullability and domain-specific success fields.
-   A nonempty error object can satisfy a weak contract. Use an absence
-   sentinel that cannot occur in unrelated values.
+2. **Meaning.** Require populated fields and expected status values where
+   appropriate. Check nested structures and domain rules separately.
+   A final page alone cannot establish that all previous pages were read.
+   Use an absence sentinel that cannot occur in unrelated values.
 3. **Time and effects.** Preserve the original observation time. Require
    evidence for effect claims and independently verify each reference.
    A post-tool hook cannot undo an action.
