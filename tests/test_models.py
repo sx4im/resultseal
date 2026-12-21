@@ -52,7 +52,6 @@ def contract_kwargs(**overrides: object) -> dict[str, object]:
         "source_ref": "fixture://directory",
         "target_ref": "customer:42",
         "not_found_sentinel": None,
-        "effect_evidence_required": False,
     }
     base.update(overrides)
     return base
@@ -190,6 +189,34 @@ def test_contract_roundtrip_json() -> None:
     c = contract(not_found_sentinel="NOT_FOUND")
     restored = Contract.from_dict(json.loads(json.dumps(c.to_dict())))
     assert restored == c
+
+
+@pytest.mark.parametrize(
+    "claim_type, required",
+    [
+        (ClaimType.FOUND, False),
+        (ClaimType.NOT_FOUND, False),
+        (ClaimType.READ_COMPLETE, False),
+        (ClaimType.EFFECT_OBSERVED, True),
+        (ClaimType.TASK_COMPLETE, True),
+    ],
+)
+def test_evidence_default_matches_claim_type(claim_type: ClaimType, required: bool) -> None:
+    direct = contract(claim_type=claim_type)
+    assert direct.effect_evidence_required is required
+    raw = direct.to_dict()
+    assert raw["effect_evidence_required"] is required
+    assert Contract.from_dict(raw) == direct
+    del raw["effect_evidence_required"]
+    assert Contract.from_dict(raw) == direct
+
+
+@pytest.mark.parametrize("claim_type", [ClaimType.EFFECT_OBSERVED, ClaimType.TASK_COMPLETE])
+@pytest.mark.parametrize("flag", [False, None, 0, 1, "true"])
+def test_effect_claims_reject_unsafe_evidence_flags(claim_type: ClaimType, flag: object) -> None:
+    with pytest.raises(ContractInvalidError, match="effect_evidence_required") as exc:
+        contract(claim_type=claim_type, effect_evidence_required=flag)
+    assert exc.value.code == "CONTRACT_INVALID"
 
 
 def test_contract_rejects_unknown_key() -> None:

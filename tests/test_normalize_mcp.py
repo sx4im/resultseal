@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 import pytest
 
 import resultseal
-from resultseal.errors import SchemaInvalidError
-from resultseal.models import TransportState, TruthState
-from resultseal.normalize import normalize
+from resultseal.errors import LimitExceededError, ParseFailedError, SchemaInvalidError
+from resultseal.models import JsonValue, TransportState, TruthState
+from resultseal.normalize import infer_kind, normalize
 from resultseal.rules import ReferenceClock
 
 CLOCK = ReferenceClock(now=datetime(2026, 8, 21, 12, 0, 0, tzinfo=UTC))
@@ -25,8 +25,8 @@ TEXT_CONTRACT = resultseal.load_contract(
 )
 
 
-def mcp(**overrides: object) -> dict[str, object]:
-    base: dict[str, object] = {
+def mcp(**overrides: JsonValue) -> dict[str, JsonValue]:
+    base: dict[str, JsonValue] = {
         "kind": "mcp",
         "source_ref": "fixture://directory",
         "target_ref": "customer:42",
@@ -61,6 +61,26 @@ def test_is_error_false_is_not_a_conflict() -> None:
     assert "protocol_conflict" not in result.envelope.metadata
 
 
+def test_error_in_either_spelling_overrides_success_text() -> None:
+    raw = mcp(isError=False, is_error=True, structuredContent=None, text="{broken")
+    checked = resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    assert checked.reason_codes == ("PROTOCOL_CONFLICT",)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"is_error": 0},
+        {"text": None},
+        {"structured_content": {"customer_id": "99"}},
+        {"outputSchema": {}, "output_schema": {"required": ["email"]}},
+    ],
+)
+def test_invalid_fields_cannot_hide_behind_valid_mcp_content(fields: dict[str, JsonValue]) -> None:
+    with pytest.raises(SchemaInvalidError):
+        resultseal.check(mcp(**fields), TEXT_CONTRACT, now=CLOCK.now)
+
+
 def test_output_schema_missing_fields_recorded() -> None:
     result = normalize(
         mcp(outputSchema={"required": ["customer_id", "name", "email"]}), CLOCK
@@ -87,7 +107,7 @@ def test_missing_source_rejected() -> None:
         normalize(raw, CLOCK)
 
 
-def content_result(content: list[object], **overrides: object) -> dict[str, object]:
+def content_result(content: list[JsonValue], **overrides: JsonValue) -> dict[str, JsonValue]:
     """A CallToolResult exactly as an MCP client returns it."""
     raw = mcp(structuredContent=None, content=content, isError=False)
     del raw["structuredContent"]
@@ -95,12 +115,56 @@ def content_result(content: list[object], **overrides: object) -> dict[str, obje
     return raw
 
 
-def test_content_array_single_text_block_is_payload() -> None:
+def test_json_text_and_structured_payload_have_the_same_content_hash() -> None:
     raw = content_result([{"type": "text", "text": '{"customer_id": "42"}'}])
     result = normalize(raw, CLOCK)
-    assert result.payload == '{"customer_id": "42"}'
-    flat = normalize(mcp(structuredContent=None, text='{"customer_id": "42"}'), CLOCK)
+    assert result.payload == {"customer_id": "42"}
+    flat = normalize(mcp(structuredContent=None, text='  {"customer_id":"42"}'), CLOCK)
+    structured = normalize(mcp(structuredContent={"customer_id": "42"}, text="{bad"), CLOCK)
     assert result.envelope.content_hash == flat.envelope.content_hash
+    assert result.envelope.content_hash == structured.envelope.content_hash
+
+
+@pytest.mark.parametrize("text", ["[]", " {}", "\n [ ]"])
+def test_empty_json_text_is_empty_even_without_required_fields(text: str) -> None:
+    raw = content_result([{"type": "text", "text": text}])
+    result = resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    assert result.truth_state is TruthState.EMPTY
+    assert not result.sealed
+
+
+@pytest.mark.parametrize("text", ["{bad", " [1,", '{"id":1,"id":2}', '{"id":NaN}'])
+def test_malformed_json_text_is_rejected_unless_the_tool_reported_failure(text: str) -> None:
+    raw = mcp(structuredContent=None, text=text)
+    with pytest.raises(ParseFailedError):
+        resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    raw["isError"] = True
+    result = resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    assert result.reason_codes == ("PROTOCOL_CONFLICT",)
+
+
+def test_nested_json_text_uses_document_limits() -> None:
+    raw = mcp(structuredContent=None, text="[" * 80 + "1" + "]" * 80)
+    with pytest.raises(LimitExceededError):
+        resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+
+
+def test_json_array_cannot_satisfy_top_level_object_fields() -> None:
+    raw = mcp(structuredContent=None, text='[{"id":42}]', outputSchema={"required": ["id"]})
+    result = resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
+    assert result.payload == [{"id": 42}]
+    assert result.reason_codes == ("MISSING_REQUIRED_FIELD",)
+
+
+def test_content_detection_preserves_other_adapters_and_domain_data() -> None:
+    blocks: list[JsonValue] = [{"type": "text", "text": "Ada"}]
+    assert infer_kind({"content": blocks}) == "mcp"
+    assert infer_kind({"content": blocks, "status_code": 500}) == "http_json"
+    assert infer_kind({"content": blocks, "exit_code": 1}) == "stdio"
+    assert infer_kind({"content": blocks, "body": []}) == "json"
+    assert infer_kind({"content": blocks, "id": 42}) == "json"
+    assert infer_kind({"content": [{"text": "Ada"}]}) == "json"
+    assert infer_kind({"text": "Ada"}) == "json"
 
 
 def test_content_array_joins_text_blocks_and_skips_images() -> None:

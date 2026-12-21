@@ -31,10 +31,19 @@
     "not_found_sentinel": {"type": ["string", "null"], "minLength": 1, "maxLength": 256},
     "effect_evidence_required": {"type": "boolean"}
   },
-  "if": {"properties": {"freshness": {"properties": {"mode": {"const": "source_version"}}}}},
-  "then": {
-    "required": ["min_source_version"],
-    "properties": {"min_source_version": {"type": "string"}}
-  }
+  "allOf": [
+    {
+      "if": {"properties": {"freshness": {"properties": {"mode": {"const": "source_version"}}}}},
+      "then": {
+        "required": ["min_source_version"],
+        "properties": {"min_source_version": {"type": "string"}}
+      }
+    },
+    {
+      "if": {"properties": {"claim_type": {"enum": ["effect_observed", "task_complete"]}}},
+      "then": {"properties": {"effect_evidence_required": {"const": true, "default": true}}},
+      "else": {"properties": {"effect_evidence_required": {"default": false}}}
+    }
+  ]
 }
 

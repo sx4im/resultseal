@@ -11,10 +11,9 @@ from typing import Any, Literal, ParamSpec, Protocol, TypeAlias, cast, overload
 
 from resultseal.api import BlockedObservation, CheckResult, check, load_contract
 from resultseal.errors import InvalidArgumentError, SchemaInvalidError
-from resultseal.limits import Limits, check_size
+from resultseal.limits import Limits
 from resultseal.models import Contract
-from resultseal.normalize import http_target
-from resultseal.safeio import load_json
+from resultseal.normalize import http_target, mcp_fields, parse_mcp_text
 
 ContractSource: TypeAlias = Contract | str | Path | Mapping[str, object]
 WrapperKind: TypeAlias = Literal["json", "mcp", "http_json", "stdio"]
@@ -43,6 +42,7 @@ def mcp_adapter_input(
     target_ref: str,
     tool_name: str = "unspecified-tool",
     tool_call_id: str | None = None,
+    evidence_refs: list[str] | None = None,
 ) -> dict[str, object]:
     """Translate an MCP tool result into a ResultSeal adapter input mapping.
 
@@ -52,7 +52,8 @@ def mcp_adapter_input(
     (``[{"type": "text", "text": "..."}]`` or objects with ``.type`` /
     ``.text``), and JSON or plain text strings.
 
-    Mapping results can carry their own source, target, timestamp and version.
+    Only the caller can supply verified evidence references. A tool result
+    can carry its own source, target, timestamp and version.
     The supplied references fill in missing values. Flat text takes precedence
     over content blocks. Text starting with ``{`` or ``[`` must be valid bounded
     JSON. If an output schema is present the parsed document becomes structured
@@ -65,18 +66,21 @@ def mcp_adapter_input(
     }
     if tool_call_id is not None:
         identity["tool_call_id"] = tool_call_id
+    if evidence_refs is not None:
+        identity["evidence_refs"] = evidence_refs
     if isinstance(result, Mapping):
         for key in ("source_ref", "target_ref", "observed_at", "source_version"):
             if key in result:
                 identity[key] = result[key]
 
     structured, is_error, output_schema, text = _extract_mcp_fields(result)
-    if not is_error and structured is None and text.lstrip().startswith(("{", "[")):
-        document = _json_document(text)
-        if output_schema is _MISSING:
-            return {"kind": "json", **identity, "body": document}
-        structured = document
-        text = ""
+    if not is_error and structured is None:
+        document = parse_mcp_text(text)
+        if isinstance(document, (dict, list)):
+            if output_schema is _MISSING:
+                return {"kind": "json", **identity, "body": document}
+            structured = document
+            text = ""
 
     mcp: dict[str, object] = {"kind": "mcp", **identity, "isError": is_error}
     if structured is not None:
@@ -96,10 +100,11 @@ def check_mcp_result(
     target_ref: str | None = None,
     tool_name: str = "unspecified-tool",
     tool_call_id: str | None = None,
+    evidence_refs: list[str] | None = None,
     now: datetime | None = None,
     limits: Limits | None = None,
 ) -> CheckResult:
-    """Check the result, rejecting conflicts between explicit and reported references."""
+    """Check an MCP result with any evidence the caller independently verified."""
     resolved = _resolve_contract(contract, limits)
     raw = mcp_adapter_input(
         result,
@@ -107,6 +112,7 @@ def check_mcp_result(
         target_ref=resolved.target_ref if target_ref is None else target_ref,
         tool_name=tool_name,
         tool_call_id=tool_call_id,
+        evidence_refs=evidence_refs,
     )
     _check_explicit_refs(raw, source_ref, target_ref)
     return check(raw, resolved, now=now, limits=limits)
@@ -120,6 +126,7 @@ def seal_mcp_result(
     target_ref: str | None = None,
     tool_name: str = "unspecified-tool",
     tool_call_id: str | None = None,
+    evidence_refs: list[str] | None = None,
     now: datetime | None = None,
     limits: Limits | None = None,
 ) -> object:
@@ -131,6 +138,7 @@ def seal_mcp_result(
         target_ref=target_ref,
         tool_name=tool_name,
         tool_call_id=tool_call_id,
+        evidence_refs=evidence_refs,
         now=now,
         limits=limits,
     )
@@ -270,25 +278,22 @@ def _extract_mcp_fields(result: object) -> tuple[object, bool, object, str]:
     if isinstance(result, (list, tuple)):
         return None, False, _MISSING, _extract_text(result)
 
-    def read(name: str, default: object = _MISSING) -> object:
-        # SDKs use None for unset optional attributes. An explicit JSON null
-        # in a mapping must survive until the field is validated.
-        if isinstance(result, Mapping):
-            return result.get(name, default)
-        value = getattr(result, name, None)
-        return default if value is None else value
+    if isinstance(result, Mapping):
+        fields = result
+    else:
+        # SDKs use None for optional attributes. Explicit JSON nulls in
+        # mappings must survive until the corresponding field is validated.
+        names = (
+            "structuredContent", "structured_content", "isError", "is_error",
+            "outputSchema", "output_schema", "text", "content",
+        )
+        fields = {key: value for key in names if (value := getattr(result, key, None)) is not None}
 
-    structured = read("structuredContent", read("structured_content", None))
-    flags = (read("isError", False), read("is_error", False))
-    if not all(isinstance(flag, bool) for flag in flags):
-        raise SchemaInvalidError("MCP isError must be a boolean")
-    output_schema = read("outputSchema", read("output_schema"))
-    text = read("text")
-    if text is _MISSING:
-        text = _extract_text(read("content"))
+    structured, is_error, schema = mcp_fields(fields, default_schema=_MISSING)
+    text = fields.get("text")
     if not isinstance(text, str):
-        raise SchemaInvalidError("MCP text must be a string")
-    return structured, any(flags), output_schema, text
+        text = _extract_text(fields.get("content"))
+    return structured, is_error, schema, text
 
 
 def _extract_text(blocks: object) -> str:
@@ -305,13 +310,3 @@ def _extract_text(blocks: object) -> str:
         if kind == "text" and isinstance(text, str):
             parts.append(text)
     return "\n".join(parts)
-
-
-def _json_document(text: str) -> object:
-    limits = Limits()
-    check_size(len(text), limits)
-    try:
-        data = text.encode("utf-8")
-    except UnicodeEncodeError as exc:
-        raise SchemaInvalidError("MCP text must be valid UTF-8") from exc
-    return load_json(data, limits)

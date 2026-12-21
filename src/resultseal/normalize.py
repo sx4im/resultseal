@@ -10,7 +10,7 @@ Envelope identity defaults (D11): caller-provided ids win; otherwise
 ``obs-<12hex>`` / ``call-<12hex>`` are derived from the payload content hash.
 ``observed_at`` falls back to the injected clock only when absent (D25).
 ``kind`` selects the adapter explicitly, or is inferred: mcp
-(structuredContent/isError/outputSchema) -> stdio (exit_code/stdout/stderr)
+(protocol fields or a content-block result) -> stdio (exit_code/stdout/stderr)
 -> http_json (status_code) -> json.
 """
 
@@ -23,14 +23,37 @@ from typing import TypeVar, cast
 
 from resultseal.canonical import content_hash
 from resultseal.errors import ParseFailedError, SchemaInvalidError
-from resultseal.limits import Limits
+from resultseal.limits import Limits, check_size
 from resultseal.models import JsonScalar, JsonValue, ObservationEnvelope, TransportState, TruthState
 from resultseal.rules import ReferenceClock, format_clock
 from resultseal.safeio import load_json, load_yaml
 
 _KINDS = frozenset({"http_json", "json", "yaml", "mcp", "stdio", "claim_only"})
 
+ENVELOPE_KEYS = frozenset(
+    {
+        "kind",
+        "tool_name",
+        "source_ref",
+        "target_ref",
+        "observation_id",
+        "tool_call_id",
+        "observed_at",
+        "evidence_refs",
+        "source_version",
+        "metadata",
+    }
+)
 _MCP_KEYS = ("structuredContent", "isError", "outputSchema")
+_MCP_CONTENT_KEYS = ENVELOPE_KEYS | {
+    "content",
+    "text",
+    "_meta",
+    "resultType",
+    "structured_content",
+    "is_error",
+    "output_schema",
+}
 _STDIO_KEYS = ("exit_code", "stdout", "stderr")
 _Value = TypeVar("_Value")
 _AdapterInput = Mapping[str, _Value] | Mapping[object, _Value]
@@ -42,13 +65,25 @@ class Normalization:
     payload: object
 
 
+def looks_like_mcp(raw: _AdapterInput[object]) -> bool:
+    """A bare content array is ambiguous unless the rest looks like a tool result."""
+    if any(key in raw for key in _MCP_KEYS):
+        return True
+    content = raw.get("content")
+    return (
+        isinstance(content, list)
+        and set(raw) <= _MCP_CONTENT_KEYS
+        and all(isinstance(block, dict) and isinstance(block.get("type"), str) for block in content)
+    )
+
+
 def infer_kind(raw: Mapping[str, JsonValue]) -> str:
     explicit = raw.get("kind")
     if explicit is not None:
         if not isinstance(explicit, str) or explicit not in _KINDS:
             raise SchemaInvalidError("unknown input kind", detail=repr(explicit)[:80])
         return explicit
-    if any(key in raw for key in _MCP_KEYS):
+    if looks_like_mcp(raw):
         return "mcp"
     if any(key in raw for key in _STDIO_KEYS):
         return "stdio"
@@ -151,6 +186,24 @@ def _normalize_yaml(
     return Normalization(envelope, payload)
 
 
+def mcp_fields(
+    raw: _AdapterInput[_Value], *, default_schema: object
+) -> tuple[_Value | None, bool, object]:
+    """Resolve SDK aliases without letting one field mask another."""
+    if "structuredContent" in raw and "structured_content" in raw:
+        raise SchemaInvalidError("supply only one of structuredContent and structured_content")
+    if "outputSchema" in raw and "output_schema" in raw:
+        raise SchemaInvalidError("supply only one of outputSchema and output_schema")
+    flags = raw.get("isError", False), raw.get("is_error", False)
+    if not all(isinstance(flag, bool) for flag in flags):
+        raise SchemaInvalidError("MCP isError must be a boolean")
+    if "text" in raw and not isinstance(raw["text"], str):
+        raise SchemaInvalidError("MCP text must be a string")
+    structured = raw.get("structuredContent", raw.get("structured_content"))
+    schema = raw.get("outputSchema", raw.get("output_schema", default_schema))
+    return structured, any(flags), schema
+
+
 def mcp_text(raw: _AdapterInput[object]) -> str | None:
     """Prefer flat text, otherwise join the text blocks of a CallToolResult."""
     if "text" in raw:
@@ -168,18 +221,30 @@ def mcp_text(raw: _AdapterInput[object]) -> str | None:
     return "\n".join(parts) if parts else None
 
 
+def parse_mcp_text(text: str) -> JsonValue:
+    """Decode a serialized object or array without treating broken JSON as plain text."""
+    if not text.lstrip().startswith(("{", "[")):
+        return text
+    limits = Limits()
+    check_size(len(text), limits)
+    try:
+        data = text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise SchemaInvalidError("MCP text must be valid UTF-8") from exc
+    return load_json(data, limits)
+
+
 def _normalize_mcp(
     raw: Mapping[str, JsonValue], clock: ReferenceClock
 ) -> Normalization:
-    structured = raw.get("structuredContent")
-    payload = structured if structured is not None else mcp_text(raw)
-    is_error = raw.get("isError", False)
-    if not isinstance(is_error, bool):
-        raise SchemaInvalidError("isError must be a boolean")
+    payload, is_error, schema = mcp_fields(raw, default_schema={})
+    if payload is None:
+        text = mcp_text(raw)
+        payload = text if is_error or text is None else parse_mcp_text(text)
     metadata_extra: dict[str, JsonScalar] = {}
     if is_error:
         metadata_extra["protocol_conflict"] = True
-    missing = missing_schema_fields(raw.get("outputSchema", {}), structured)
+    missing = missing_schema_fields(schema, payload)
     if missing:
         metadata_extra["missing_schema_fields"] = ",".join(missing)
     envelope = _envelope(

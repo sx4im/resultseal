@@ -71,6 +71,10 @@ def test_contract_schema_has_min_source_version() -> None:
         {"freshness": {"mode": "not_required", "max_age_seconds": 1}},
         {"min_source_version": ""},
         {"not_found_sentinel": ""},
+        {"claim_type": "effect_observed", "effect_evidence_required": False},
+        {"claim_type": "task_complete", "effect_evidence_required": False},
+        {"claim_type": "task_complete", "effect_evidence_required": None},
+        {"claim_type": "effect_observed", "effect_evidence_required": 1},
     ],
 )
 def test_contract_schema_rejects_invalid_settings_like_the_model(change: dict[str, object]) -> None:
@@ -87,6 +91,23 @@ def test_contract_schema_rejects_invalid_settings_like_the_model(change: dict[st
         jsonschema.validate(raw, _load_schema("contract.v1.json"))
     with pytest.raises(ContractInvalidError):
         Contract.from_dict(raw)
+
+
+@pytest.mark.parametrize("claim_type", ["effect_observed", "task_complete"])
+def test_contract_schema_accepts_omitted_and_resolved_evidence_flag(claim_type: str) -> None:
+    raw = {
+        "schema_version": "1",
+        "claim_type": claim_type,
+        "required_fields": ["status"],
+        "freshness": {"mode": "not_required"},
+        "source_ref": "s",
+        "target_ref": "t",
+    }
+    schema = _load_schema("contract.v1.json")
+    jsonschema.validate(raw, schema)
+    resolved = Contract.from_dict(raw).to_dict()
+    assert resolved["effect_evidence_required"] is True
+    jsonschema.validate(resolved, schema)
 
 
 def test_envelope_round_trip_without_optional_fields() -> None:

@@ -265,10 +265,21 @@ def test_check_markdown_redacts_identity_and_evidence(capsys: pytest.CaptureFixt
     assert "## Reason codes\n[REDACTED]" in output
 
 
-def test_utc_clock_overflow_is_invalid(capsys: pytest.CaptureFixture[str]) -> None:
-    args = ["replay", str(FIXTURES / "empty-result.yaml"), "--now=0001-01-01T00:00:00+01:00"]
+@pytest.mark.parametrize("now", ["0001-01-01T00:00:00+01:00", "2026-08-21T15:07:00+02:67"])
+def test_invalid_reference_clock_exits_two(now: str, capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["replay", str(FIXTURES / "empty-result.yaml"), f"--now={now}"]
     assert main(args) == 2
     assert "INVALID_ARGUMENT" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("now", ["12:00:00", "15:07:00+03:07", "08:53:00-0307"])
+def test_check_clock_normalizes_to_utc(now: str, capsys: pytest.CaptureFixture[str]) -> None:
+    args = [
+        "check", str(EXAMPLES / "mcp_result.json"), "--contract",
+        str(EXAMPLES / "customer_contract.json"), "--format", "md", f"--now=2026-08-21T{now}",
+    ]
+    assert main(args) == 0
+    assert "2026-08-21T12:00:00Z" in capsys.readouterr().out
 
 
 def test_check_redact(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]

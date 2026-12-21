@@ -68,6 +68,13 @@ def _js_verdict(result: dict[str, object]) -> dict[str, object]:
     return {"error": result["error"]} if "error" in result else result
 
 
+def _assert_parity(cases: list[tuple[Document, Document]]) -> None:
+    results = _run_node(cases)["results"]
+    assert isinstance(results, list)
+    for (raw, contract), result in zip(cases, results, strict=True):
+        assert _js_verdict(result) == _python_verdict(raw, contract), (raw, contract)
+
+
 def _fixture_cases() -> list[tuple[str, Document, Document]]:
     cases: list[tuple[str, Document, Document]] = []
     for path in sorted((REPO_ROOT / "fixtures").glob("*.yaml")):
@@ -183,6 +190,8 @@ def test_playground_validates_evidence_and_limits_like_python() -> None:
         ({**mcp, "outputSchema": {"required": [1]}}, BOUNDARY_CONTRACT),
         ({**mcp, "outputSchema": {"required": [""]}}, BOUNDARY_CONTRACT),
         ({**identity, "kind": "mcp", "text": "\n\t"}, BOUNDARY_CONTRACT),
+        ({**identity, "kind": "mcp", "text": "\u0085"}, BOUNDARY_CONTRACT),
+        ({**raw, "evidence_refs": ["\x1c"]}, BOUNDARY_CONTRACT),
         ({**raw, "status_code": 200, "response_target": "other"}, BOUNDARY_CONTRACT),
         ({**raw, "evidence_refs": [" "]}, BOUNDARY_CONTRACT),
         ({**raw, "evidence_refs": ["x"] * 65}, BOUNDARY_CONTRACT),
@@ -195,10 +204,69 @@ def test_playground_validates_evidence_and_limits_like_python() -> None:
         (raw, {**BOUNDARY_CONTRACT, "not_found_sentinel": "x" * 257}),
         (raw, {**BOUNDARY_CONTRACT, "required_fields": ["😀" * 256]}),
     ]
-    results = _run_node(cases)["results"]
-    assert isinstance(results, list)
-    for (observation, contract), result in zip(cases, results, strict=True):
-        assert _js_verdict(result) == _python_verdict(observation, contract), observation
+    _assert_parity(cases)
+
+
+@requires_node
+def test_playground_checks_unverified_completion_like_python() -> None:
+    pending = {"source_ref": "s", "target_ref": "t", "body": {"status": "pending"}}
+    done = {**pending, "body": {"status": "done"}, "evidence_refs": ["readback:42"]}
+    cases: list[tuple[Document, Document]] = []
+    for claim in ("task_complete", "effect_observed"):
+        contract = {**BOUNDARY_CONTRACT, "required_fields": ["status"], "claim_type": claim}
+        cases.extend([
+            (pending, contract),
+            (done, contract),
+            (done, {**contract, "effect_evidence_required": False}),
+        ])
+    _assert_parity(cases)
+
+
+@requires_node
+def test_playground_compares_unicode_versions_like_python() -> None:
+    versions = [
+        ("revision-٩", "revision-12"),
+        ("revision-١2", "revision-12"),
+        ("revision-9", "revision-１２"),
+        ("revision-𝟙𝟚", "revision-١١"),
+        ("release-𐀀", "release-\ue000"),
+        ("release-2b", "release-02a"),
+    ]
+    cases: list[tuple[Document, Document]] = [
+        (
+            {"source_ref": "s", "target_ref": "t", "body": 1, "source_version": observed},
+            {**BOUNDARY_CONTRACT, "freshness": {"mode": "source_version"},
+             "min_source_version": minimum},
+        )
+        for observed, minimum in versions
+    ]
+    _assert_parity(cases)
+
+
+@requires_node
+def test_playground_mcp_text_matches_the_python_adapter() -> None:
+    identity = {"source_ref": "s", "target_ref": "t"}
+    mcp = {**identity, "kind": "mcp"}
+    record = {"type": "text", "text": '{"id":42}'}
+    required = {**BOUNDARY_CONTRACT, "required_fields": ["id"]}
+    cases: list[tuple[Document, Document]] = [
+        ({**identity, "content": [record]}, required),
+        ({**mcp, "content": [record], "outputSchema": {"required": ["id"]}}, required),
+        ({**mcp, "text": "  []"}, BOUNDARY_CONTRACT),
+        ({**mcp, "text": "\u0085[]"}, BOUNDARY_CONTRACT),
+        ({**mcp, "text": "  {}"}, BOUNDARY_CONTRACT),
+        ({**mcp, "text": '{"id":42,"id":7}'}, BOUNDARY_CONTRACT),
+        ({**mcp, "text": "[invalid"}, BOUNDARY_CONTRACT),
+        ({**mcp, "text": "[invalid", "isError": True}, required),
+        ({**mcp, "text": "[invalid", "structuredContent": {"id": 42}}, required),
+        ({**mcp, "text": "[" * 33 + "0" + "]" * 33}, BOUNDARY_CONTRACT),
+        ({**mcp, "is_error": True, "content": [record]}, required),
+        ({**mcp, "structured_content": {"id": 42}}, required),
+        ({**mcp, "output_schema": {}, "outputSchema": {}}, required),
+        ({**mcp, "text": 3, "content": [record]}, required),
+        ({**identity, "status_code": 500, "content": [record]}, required),
+    ]
+    _assert_parity(cases)
 
 
 @requires_node

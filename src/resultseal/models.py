@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, fields
 from enum import StrEnum
 from math import isfinite
 from types import MappingProxyType
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from resultseal.errors import ContractInvalidError, ResultSealError, SchemaInvalidError
 
@@ -62,6 +62,10 @@ class ClaimType(StrEnum):
     READ_COMPLETE = "read_complete"
     EFFECT_OBSERVED = "effect_observed"
     TASK_COMPLETE = "task_complete"
+
+    @property
+    def requires_effect_evidence(self) -> bool:
+        return self in (ClaimType.EFFECT_OBSERVED, ClaimType.TASK_COMPLETE)
 
 
 class Decision(StrEnum):
@@ -281,6 +285,10 @@ def _as_metadata(raw: Mapping[str, object]) -> Mapping[str, JsonScalar]:
     return value
 
 
+# An omitted argument needs a claim-specific default. Explicit None is invalid.
+_USE_CLAIM_DEFAULT = object()
+
+
 @dataclass(frozen=True)
 class Contract:
     """Declarative promotion requirements for one claim class."""
@@ -293,7 +301,7 @@ class Contract:
     source_ref: str
     target_ref: str
     not_found_sentinel: str | None = None
-    effect_evidence_required: bool = False
+    effect_evidence_required: bool = cast(bool, _USE_CLAIM_DEFAULT)
     schema_version: str = SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -339,8 +347,15 @@ class Contract:
                 max_len=256,
                 error=ContractInvalidError,
             )
-        if not isinstance(self.effect_evidence_required, bool):
+        requires_evidence = self.claim_type.requires_effect_evidence
+        if self.effect_evidence_required is _USE_CLAIM_DEFAULT:
+            object.__setattr__(self, "effect_evidence_required", requires_evidence)
+        elif not isinstance(self.effect_evidence_required, bool):
             raise ContractInvalidError("effect_evidence_required must be boolean")
+        elif requires_evidence and not self.effect_evidence_required:
+            raise ContractInvalidError(
+                f"effect_evidence_required must be true for {self.claim_type.value}"
+            )
         if self.freshness_mode is FreshnessMode.MAX_AGE_SECONDS:
             if self.max_age_seconds is None:
                 raise ContractInvalidError(
@@ -430,9 +445,6 @@ class Contract:
             isinstance(max_age_raw, bool) or not isinstance(max_age_raw, int)
         ):
             raise ContractInvalidError("max_age_seconds must be an integer or null")
-        effect_flag = raw.get("effect_evidence_required", False)
-        if not isinstance(effect_flag, bool):
-            raise ContractInvalidError("effect_evidence_required must be boolean")
         claim_raw = raw.get("claim_type")
         if not isinstance(claim_raw, str):
             raise ContractInvalidError(
@@ -444,6 +456,9 @@ class Contract:
             raise ContractInvalidError(
                 "claim_type is not a declared claim class", detail=repr(claim_raw)
             ) from exc
+        effect_flag = raw.get("effect_evidence_required", claim.requires_effect_evidence)
+        if not isinstance(effect_flag, bool):
+            raise ContractInvalidError("effect_evidence_required must be boolean")
         fields_raw = raw.get("required_fields")
         if not isinstance(fields_raw, list) or any(
             not isinstance(f, str) for f in fields_raw

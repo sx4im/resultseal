@@ -83,6 +83,15 @@ def test_yaml_scalar_not_matching_its_tag_is_parse_failed(doc: bytes) -> None:
         load_yaml(doc, Limits())
 
 
+@pytest.mark.parametrize("offset", ["+02:67", "-02:67", "+2:60"])
+def test_yaml_timestamp_cannot_roll_offset_minutes_into_hours(offset: str) -> None:
+    timestamp = f"2026-08-21T15:07:00{offset}"
+    with pytest.raises(ParseFailedError):
+        load_yaml(f"observed_at: {timestamp}".encode(), TIGHT)
+    quoted = load_yaml(f'observed_at: "{timestamp}"'.encode(), TIGHT)
+    assert quoted == {"observed_at": timestamp}
+
+
 def test_yaml_unhashable_key_rejected_as_unsafe() -> None:
     with pytest.raises(UnsafeInputError):
         load_yaml(b"? [a, b]\n: 1\n", Limits())

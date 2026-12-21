@@ -2,9 +2,8 @@
 
 Canonical form: UTF-8, recursively sorted object keys, ``,``/``:`` separators,
 no insignificant whitespace, non-ASCII preserved, integers untouched, NaN/Inf
-and non-string object keys rejected. ``datetime.date`` / ``datetime.datetime`` /
-``datetime.time`` values (which YAML's ``timestamp`` tag may produce) render as
-ISO-8601 strings, so explicitly allowed YAML input always canonicalizes.
+and non-string object keys rejected. Dates, datetimes and times render as
+ISO 8601 strings, preserving any supplied offset.
 ``deterministic_fingerprint`` is defined over a decision record that excludes
 the fingerprint field itself (decision D6).
 """
@@ -14,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import date, datetime, time
+from datetime import date, time
 
 from resultseal.errors import SchemaInvalidError
 from resultseal.models import JsonValue
@@ -24,8 +23,7 @@ FINGERPRINT_KEY = "deterministic_fingerprint"
 
 def canonical_json(obj: JsonValue) -> bytes:
     """Serialize to canonical bytes or raise SchemaInvalidError."""
-    _validate(obj)
-    normalized = _normalize(obj)
+    normalized = to_json_value(obj, canonical_zero=True)
     try:
         text = json.dumps(
             normalized,
@@ -53,27 +51,23 @@ def decision_fingerprint(record: Mapping[str, JsonValue]) -> str:
     return content_hash(trimmed)
 
 
-def _normalize(obj: object) -> JsonValue:
-    # datetime is a subclass of date: check it first.
-    if isinstance(obj, (datetime, date, time)):
+def to_json_value(obj: object, *, canonical_zero: bool = False) -> JsonValue:
+    """Render temporal values as strings. Only canonical records fold negative zero."""
+    if isinstance(obj, (date, time)):
         return obj.isoformat()
-    if isinstance(obj, float):
-        return 0.0 if obj == 0.0 else obj
+    if canonical_zero and isinstance(obj, float) and obj == 0.0:
+        return 0.0
     if isinstance(obj, dict):
-        return {k: _normalize(v) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_normalize(item) for item in obj]
-    return obj  # type: ignore[return-value]
-
-
-def _validate(obj: JsonValue) -> None:
-    if isinstance(obj, dict):
+        result: dict[str, JsonValue] = {}
         for key, value in obj.items():
             if not isinstance(key, str):
                 raise SchemaInvalidError(
                     "object keys must be strings", detail=repr(key)[:80]
                 )
-            _validate(value)
-    elif isinstance(obj, list):
-        for item in obj:
-            _validate(item)
+            result[key] = to_json_value(value, canonical_zero=canonical_zero)
+        return result
+    if isinstance(obj, list):
+        return [to_json_value(item, canonical_zero=canonical_zero) for item in obj]
+    if obj is None or isinstance(obj, (str, int, float)):
+        return obj
+    raise SchemaInvalidError("unsupported value in input document")

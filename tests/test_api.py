@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 import pytest
@@ -12,8 +12,10 @@ import resultseal
 from resultseal import BlockedObservation, Decision, TruthState
 from resultseal.cli import main
 from resultseal.errors import (
+    ContractInvalidError,
     InvalidArgumentError,
     LimitExceededError,
+    ParseFailedError,
     ResultSealError,
     SchemaInvalidError,
 )
@@ -42,6 +44,82 @@ def _customer(body: object) -> dict[str, object]:
 def test_seal_returns_the_verified_payload() -> None:
     record = {"customer_id": "42", "name": "Ada"}
     assert resultseal.seal(_customer(record), CONTRACT, now=NOW) == record
+
+
+def _yaml_customer(value: str) -> dict[str, object]:
+    return {
+        "kind": "yaml",
+        "source_ref": "mcp://crm-server",
+        "target_ref": "customer:42",
+        "value": value,
+    }
+
+
+def test_seal_returns_json_ready_yaml_dates_and_offsets() -> None:
+    raw = _yaml_customer(
+        'customer_id: "42"\nname: Ada\n'
+        "visits:\n"
+        "  - day: 2026-01-01\n"
+        "    seen: 2026-01-01T12:30:00+05:30\n"
+        "    local: 2026-01-01 12:30:00\n"
+    )
+    payload = resultseal.seal(raw, CONTRACT, now=NOW)
+    assert json.loads(json.dumps(payload))["visits"] == [
+        {
+            "day": "2026-01-01",
+            "seen": "2026-01-01T12:30:00+05:30",
+            "local": "2026-01-01T12:30:00",
+        }
+    ]
+
+
+def test_check_serializes_python_temporal_values_without_mutating_input() -> None:
+    original = [NOW.date(), NOW, time(12, 30), -0.0]
+    result = resultseal.check(_customer({"events": original}), CONTRACT, now=NOW)
+    assert result.reason_codes == ("MISSING_REQUIRED_FIELD",)
+    assert json.dumps(result.payload) == (
+        '{"events": ["2026-08-21", "2026-08-21T12:00:00+00:00", "12:30:00", -0.0]}'
+    )
+    assert original == [date(2026, 8, 21), NOW, time(12, 30), -0.0]
+
+
+def test_yaml_date_cannot_become_an_absence_signal_during_serialization() -> None:
+    contract = resultseal.load_contract({
+        **CONTRACT.to_dict(),
+        "claim_type": "not_found",
+        "required_fields": [],
+        "not_found_sentinel": "2026-01-01",
+    })
+    typed = resultseal.check(_yaml_customer("status: 2026-01-01"), contract, now=NOW)
+    quoted = resultseal.check(_yaml_customer('status: "2026-01-01"'), contract, now=NOW)
+    assert not typed.sealed
+    assert quoted.sealed
+    assert typed.payload == quoted.payload == {"status": "2026-01-01"}
+
+
+@pytest.mark.parametrize("key", ["2026-01-01", "42"])
+def test_yaml_keys_must_already_be_strings(key: str) -> None:
+    with pytest.raises(SchemaInvalidError):
+        resultseal.check(_yaml_customer(f"{key}: item"), CONTRACT, now=NOW)
+    result = resultseal.check(_yaml_customer(f'"{key}": item'), CONTRACT, now=NOW)
+    assert result.payload == {key: "item"}
+
+
+def test_yaml_dates_remain_invalid_as_contract_references(tmp_path: Path) -> None:
+    path = tmp_path / "contract.yaml"
+    path.write_text(
+        'schema_version: "1"\nclaim_type: found\nrequired_fields: []\n'
+        'freshness: {mode: not_required}\nsource_ref: 2026-01-01\ntarget_ref: t\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ContractInvalidError, match="source_ref"):
+        resultseal.load_contract(path)
+
+
+@pytest.mark.parametrize("value", ["2026-02-30", "2026-01-01T12:00:00+40:00", "!!timestamp nope"])
+def test_invalid_yaml_timestamp_fails_before_evaluation(value: str) -> None:
+    with pytest.raises(ParseFailedError):
+        resultseal.check(_yaml_customer(f"seen: {value}"), CONTRACT, now=NOW)
 
 
 def test_seal_raises_with_reason_codes_when_blocked() -> None:

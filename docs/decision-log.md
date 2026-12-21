@@ -555,3 +555,21 @@ Each standalone example checks a fixed request for customer 42. The observed
 label comes from the returned record's string ID. Missing or invalid IDs
 cannot stand in for the requested customer. The examples stay runnable
 under `python -I`, which excludes sibling scripts from the import path.
+
+## D54 — 2026-12-21 — Require evidence for outcomes and align observation adapters
+
+An `effect_observed` or `task_complete` contract always requires evidence.
+Omission selects that default. An explicit false is an invalid contract.
+The MCP helpers take independently verified references from the caller.
+A reference identifies evidence. The caller still verifies its meaning.
+
+Use the same interpretation of successful MCP text for check, init,
+wrappers and the playground. Decode an object or array before checking
+its fields. Reject malformed or duplicate-key JSON and ambiguous aliases.
+The content hash and derived IDs for these text results can change. Require
+an explicit JSON format for serialized command samples during inference.
+
+Convert temporal payload values to ISO strings after evaluation so that a
+date cannot satisfy a string sentinel by accident. Reject overflowing time
+zone offsets before the date parser can normalize them. Match Python's
+whitespace and decimal-digit handling in the playground.

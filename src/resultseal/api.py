@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import cast
 
 from resultseal._version import __version__
+from resultseal.canonical import to_json_value
 from resultseal.contracts import load_contract_data, load_contract_file
 from resultseal.errors import SchemaInvalidError
 from resultseal.limits import Limits, walk_bounds
@@ -37,7 +38,7 @@ class CheckResult:
     truth_state: TruthState
     reason_codes: tuple[str, ...]
     envelope: ObservationEnvelope
-    payload: object
+    payload: JsonValue
     contract: Contract
 
     @property
@@ -107,14 +108,14 @@ def check(
     "target_ref": ..., "body": <tool output>}``. *now* must be
     timezone-aware; pin it for replay-stable ``max_age_seconds`` verdicts.
 
+    The returned payload represents dates, datetimes and times as ISO 8601
+    strings. The rules see their original types during evaluation.
+
     Raises :class:`~resultseal.errors.ResultSealError` for invalid or
     unsafe input. A blocked observation is a normal return value.
     """
     if not isinstance(raw, Mapping):
         raise SchemaInvalidError("tool result must be an object")
-    # Adapters treat every value as JSON-shaped; walk_bounds enforces the same
-    # limits the CLI applies to files, and canonical hashing rejects any
-    # value that is not JSON-serializable.
     document = cast("dict[str, JsonValue]", dict(raw))
     walk_bounds(document, limits if limits is not None else Limits())
     clock = ReferenceClock(now=datetime.now(UTC) if now is None else now)
@@ -125,7 +126,7 @@ def check(
         truth_state=evaluation.truth_state,
         reason_codes=evaluation.reason_codes,
         envelope=normalization.envelope,
-        payload=normalization.payload,
+        payload=to_json_value(normalization.payload),
         contract=contract,
     )
 
@@ -136,7 +137,7 @@ def seal(
     *,
     now: datetime | None = None,
     limits: Limits | None = None,
-) -> object:
+) -> JsonValue:
     """Return the verified payload, or raise :class:`BlockedObservation`."""
     result = check(raw, contract, now=now, limits=limits)
     if not result.sealed:

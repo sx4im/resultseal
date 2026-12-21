@@ -138,11 +138,7 @@ def evaluate(
     if missing or "missing_schema_fields" in envelope.metadata:
         return Evaluation(Decision.BLOCKED, TruthState.PARTIAL, ("MISSING_REQUIRED_FIELD",))
 
-    if (
-        contract.claim_type in (ClaimType.EFFECT_OBSERVED, ClaimType.TASK_COMPLETE)
-        and contract.effect_evidence_required
-        and not envelope.evidence_refs
-    ):
+    if contract.claim_type.requires_effect_evidence and not envelope.evidence_refs:
         return Evaluation(
             Decision.BLOCKED, TruthState.UNVERIFIED_EFFECT, ("UNVERIFIED_EFFECT",)
         )
@@ -218,15 +214,19 @@ def _freshness_failure(
     return None
 
 
-def _parse_timestamp(value: str) -> datetime | None:
-    """None unless *value* is an offset-aware ISO-8601 timestamp.
+def parse_iso_datetime(value: str) -> datetime:
+    """Parse the supplied time without assigning a timezone to naive input."""
+    # fromisoformat silently rolls +02:67 into +03:07, likewise for seconds.
+    offset = re.search(r"[+-]\d{2}:?(\d{2})(?::?(\d{2}))?(?:[.,]\d+)?$", value)
+    if offset and any(int(part) >= 60 for part in offset.groups("0")):
+        raise ValueError("invalid UTC offset")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
-    A naive timestamp cannot be compared to the timezone-aware reference
-    clock and is refused like an unparseable one rather than silently
-    assumed to be UTC.
-    """
+
+def _parse_timestamp(value: str) -> datetime | None:
+    """Only an offset-aware observation can be compared to the reference clock."""
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(value)
     except ValueError:
         return None
     if parsed.tzinfo is None:

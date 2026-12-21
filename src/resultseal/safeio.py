@@ -12,6 +12,7 @@ before parse; depth/nodes/strings immediately after.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import cast
 
@@ -62,7 +63,15 @@ def _reject_json_constant(value: str) -> None:
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):  # type: ignore[misc]
-    """Keep SafeLoader's constructors, but reject keys that overwrite each other."""
+    """Reject ambiguous keys and invalid offsets before PyYAML normalizes them."""
+
+    def construct_scalar(self, node: yaml.ScalarNode) -> str:
+        value: str = super().construct_scalar(node)
+        # YAML permits single-digit offset hours. PyYAML carries excess minutes
+        # into the hours, so the original offset must be checked on the scalar.
+        if node.tag == "tag:yaml.org,2002:timestamp" and re.search(r"[+-]\d{1,2}:[6-9]\d$", value):
+            raise ParseFailedError("invalid YAML timestamp offset")
+        return value
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[object, object]:
         mapping: dict[object, object] = super().construct_mapping(node, deep=deep)

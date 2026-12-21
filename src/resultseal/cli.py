@@ -47,7 +47,7 @@ from resultseal.report import (
     render_sarif,
     with_fingerprint,
 )
-from resultseal.rules import Evaluation, ReferenceClock, evaluate, format_clock
+from resultseal.rules import Evaluation, ReferenceClock, evaluate, format_clock, parse_iso_datetime
 from resultseal.safeio import load_json, load_yaml, read_bounded
 from resultseal.scaffold import (
     default_contract_path,
@@ -254,9 +254,8 @@ def _run_version(_args: argparse.Namespace) -> int:
 def _parse_now(raw: str | None) -> ReferenceClock:
     if raw is None:
         return ReferenceClock(now=datetime.now(UTC))
-    text = raw.strip()
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(raw.strip())
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=UTC)
         return ReferenceClock(now=parsed.astimezone(UTC))

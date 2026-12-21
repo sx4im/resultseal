@@ -174,6 +174,8 @@ def test_mcp_json_text_respects_output_schema() -> None:
         {"isError": None},
         {"outputSchema": None},
         {"output_schema": {"required": "email"}},
+        {"outputSchema": {}, "output_schema": {"required": ["email"]}},
+        {"structuredContent": {"customer_id": "42", "name": "Ada"}, "structured_content": {}},
     ],
 )
 def test_mcp_invalid_protocol_fields_are_not_discarded(fields: dict[str, object]) -> None:
@@ -377,6 +379,54 @@ def test_mcp_result_metadata_is_not_replaced_by_contract_or_clock_defaults() -> 
 def test_mcp_payload_fields_are_not_envelope_metadata() -> None:
     record = {"customer_id": "42", "name": "Ada", "source_ref": "customer-provided"}
     assert seal_mcp_result({"structuredContent": record}, CUSTOMER_CONTRACT, now=NOW) == record
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"structuredContent": {"status": "done"}, "evidence_refs": ["tool:unverified"]},
+        {"text": '{"status":"done"}', "evidence_refs": ["tool:unverified"]},
+        {"text": '{"status":"done"}', "outputSchema": {"required": ["status"]}},
+        _CamelSdkResult(content=[], structuredContent={"status": "done"}),
+    ],
+)
+def test_mcp_only_uses_evidence_from_the_caller(response: object) -> None:
+    contract = {
+        **CUSTOMER_CONTRACT.to_dict(),
+        "claim_type": "task_complete",
+        "required_fields": ["status"],
+        "effect_evidence_required": True,
+    }
+    with pytest.raises(BlockedObservation, match="UNVERIFIED_EFFECT"):
+        seal_mcp_result(response, contract)
+
+    refs = ["verified:42"]
+    result = check_mcp_result(response, contract, evidence_refs=refs)
+    assert result.sealed
+    assert result.record()["evidence_refs"] == refs
+    assert seal_mcp_result(response, contract, evidence_refs=refs) == {"status": "done"}
+
+
+def test_mcp_evidence_cannot_override_a_tool_error_or_skip_validation() -> None:
+    response = {"isError": True, "text": "upstream timeout"}
+    result = check_mcp_result(response, CUSTOMER_CONTRACT, evidence_refs=["verified:42"])
+    assert result.reason_codes == ("PROTOCOL_CONFLICT",)
+    with pytest.raises(SchemaInvalidError, match="evidence_refs"):
+        check_mcp_result(response, CUSTOMER_CONTRACT, evidence_refs=[" "])
+
+
+def test_mcp_decorator_ignores_evidence_from_the_tool() -> None:
+    contract = {**FRESH_CONTRACT_DATA, "claim_type": "effect_observed"}
+
+    @seal_tool(contract, kind="mcp", now=NOW)
+    def write_customer() -> object:
+        return {
+            "structuredContent": {"customer_id": "42", "name": "Ada"},
+            "evidence_refs": ["self-reported:42"],
+        }
+
+    with pytest.raises(BlockedObservation, match="UNVERIFIED_EFFECT"):
+        write_customer()
 
 
 # --- seal_tool ---

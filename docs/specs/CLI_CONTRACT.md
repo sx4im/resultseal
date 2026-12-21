@@ -30,10 +30,22 @@ source, target and freshness before using the contract. Try both a valid
 response and a known failure.
 
 Empty payloads, MCP tool errors, HTTP statuses outside 200–399 and nonzero
-command exits cannot serve as successful samples. Inference can recognize
-JSON inside MCP or command text. For the raw `check` adapter, use
-`structuredContent` for an MCP object or `output_format: json` for command
-output. See [adapter inputs](ADAPTERS.md).
+command exits cannot serve as successful samples. For a raw response that
+you plan to check again, include its actual `source_ref` and `target_ref`.
+The labels that `init` suggests for a contract cannot supply missing
+identifiers in the response.
+
+`init` and `check` both prefer non-null MCP `structuredContent`. When a
+successful result supplies text instead, a leading `{` or `[` after whitespace
+starts a JSON object or array. Both commands reject malformed JSON and
+duplicate keys with `PARSE_FAILED` (exit 2). A document exceeding the
+configured bounds triggers `LIMIT_EXCEEDED` (exit 3). Use `kind: mcp` if
+your result has only flat `text`.
+
+For a command that prints a JSON object or array, set `output_format: json`
+in the sample and in subsequent responses. Without that field, `check`
+treats stdout as plain text and `init` refuses to infer a contract from
+serialized objects or arrays. See [adapter inputs](ADAPTERS.md).
 
 Use `--tool`, `--claim-type`, `--source-ref`, `--target-ref` and
 `--not-found-sentinel` to override inferred values. Effect and task contracts

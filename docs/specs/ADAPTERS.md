@@ -3,7 +3,8 @@
 Use `resultseal.check(raw, contract)` with a mapping that describes the tool
 response. Include `source_ref` and `target_ref` from the actual call. Prefer
 an explicit `kind`. Without one, ResultSeal checks for MCP fields
-(`structuredContent`, `isError` or `outputSchema`), then command fields
+(`structuredContent`, `isError`, `outputSchema` or a result containing only
+typed content blocks and recognized metadata), then command fields
 (`exit_code`, `stdout` or `stderr`), then `status_code`, and defaults to JSON.
 
 ## JSON and HTTP
@@ -36,26 +37,41 @@ both omit the target.
 
 ## MCP
 
-Use `kind: mcp` for a result containing only `content` or `text`. A supplied
-`isError` must be boolean. A true flag blocks promotion even when the
-payload resembles a success.
+Set `kind: mcp` for flat text, snake_case fields or ambiguous content.
+A supplied `isError` or `is_error` must be boolean. A true flag blocks
+promotion even when the payload resembles a success. Use only one spelling
+of each structured content or output schema field.
 
-The raw adapter prefers non-null `structuredContent`. Otherwise it uses
-`text` if present, or joins text blocks from `content` with newlines.
-Image, audio and resource blocks contribute no text. The raw adapter keeps
-text as text. An optional `outputSchema` must be an object. Its `required`
-array lists top-level keys to check in structured content. ResultSeal checks
-only this subset of the [MCP output schema](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
+The adapter prefers non-null `structuredContent`. Otherwise it uses `text`
+if present, or joins text blocks from `content` with newlines. Image, audio
+and resource blocks contribute no text. For a successful result, a leading
+`{` or `[` after whitespace signals a serialized JSON object or array.
+The CLI, Python helpers and playground decode it before checking fields.
+Malformed JSON and duplicate keys raise `PARSE_FAILED`. Other text remains
+a string. The adapter skips decoding error messages.
+
+An optional `outputSchema` must be an object. Its `required` array lists
+top-level keys to check on the selected payload. ResultSeal checks only
+this subset of the [MCP output schema](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
 Use a schema validator for nested constraints and types.
 
 The Python helpers `check_mcp_result` and `seal_mcp_result` also handle
-SDK-like results and sequences of blocks. On a successful text response
-beginning with `{` or `[` after leading whitespace, they require valid
-bounded JSON and use the parsed object or array. They preserve source,
+SDK-like results and sequences of blocks. They preserve source,
 target, timestamp and version supplied in a mapping. Explicit source or
 target arguments that contradict the mapping raise an error. Missing
 references default to contract labels, so pass actual identifiers when
 identity matters.
+
+For a write, pass `evidence_refs` as a keyword argument to
+`check_mcp_result`, `seal_mcp_result` or `mcp_adapter_input` only after
+your application independently verifies the outcome. These helpers ignore
+references returned by the tool. With raw `check`, construct the envelope
+yourself and set `evidence_refs` on that envelope. Never pass an untrusted
+response through as the entire envelope.
+
+When upgrading from 0.5.1, replay existing MCP text samples. For serialized
+objects and arrays, the raw adapter now hashes the decoded value. Derived
+observation and tool-call IDs can change.
 
 ## Command output, YAML and claims
 
@@ -69,8 +85,9 @@ identity matters.
 
 Supply `observed_at` with a time zone for cached data. Only an omitted value
 defaults to the injected clock. An explicit null fails validation. YAML
-dates and timestamps become ISO 8601 strings. An age policy blocks a
-timestamp without an offset. Version policies read `source_version`.
+dates and timestamps in returned payloads become ISO 8601 strings after
+evaluation. Quote a date if it must match a string sentinel. An age policy
+blocks a timestamp without an offset. Version policies read `source_version`.
 
 When omitted, `observation_id` and `tool_call_id` derive from a hash of the
 adapter's content. Use explicit IDs to distinguish identical calls. Use

@@ -248,22 +248,32 @@ def test_non_dict_payload_with_required_fields_is_partial() -> None:
     assert result.truth_state is TruthState.PARTIAL
 
 
-def test_unverified_effect_blocks_without_evidence() -> None:
+@pytest.mark.parametrize("claim_type", [ClaimType.EFFECT_OBSERVED, ClaimType.TASK_COMPLETE])
+def test_effect_claim_needs_evidence_outside_the_payload(claim_type: ClaimType) -> None:
     contract = read_contract(
-        claim_type=ClaimType.EFFECT_OBSERVED,
+        claim_type=claim_type,
         required_fields=("status",),
         freshness_mode=FreshnessMode.NOT_REQUIRED,
         min_source_version=None,
-        effect_evidence_required=True,
     )
-    result = evaluate(env(), {"status": "updated"}, contract, CLOCK)
+    payload = {"status": "pending", "evidence_refs": ["self-reported"]}
+    result = evaluate(env(), payload, contract, CLOCK)
+    assert result.decision is Decision.BLOCKED
     assert result.truth_state is TruthState.UNVERIFIED_EFFECT
     assert result.reason_codes == ("UNVERIFIED_EFFECT",)
 
 
-def test_effect_with_evidence_seals() -> None:
+def test_missing_field_takes_precedence_over_missing_evidence() -> None:
+    contract = read_contract(claim_type=ClaimType.TASK_COMPLETE, required_fields=("status",))
+    result = evaluate(env(source_version="revision-17"), {"id": 42}, contract, CLOCK)
+    assert result.truth_state is TruthState.PARTIAL
+    assert result.reason_codes == ("MISSING_REQUIRED_FIELD",)
+
+
+@pytest.mark.parametrize("claim_type", [ClaimType.EFFECT_OBSERVED, ClaimType.TASK_COMPLETE])
+def test_effect_with_evidence_seals(claim_type: ClaimType) -> None:
     contract = read_contract(
-        claim_type=ClaimType.EFFECT_OBSERVED,
+        claim_type=claim_type,
         required_fields=("status",),
         freshness_mode=FreshnessMode.NOT_REQUIRED,
         min_source_version=None,
@@ -311,34 +321,46 @@ def test_future_timestamp_fails_freshness() -> None:
     assert result.reason_codes == ("STALE_OBSERVATION",)
 
 
-def test_max_age_fresh_seals() -> None:
+@pytest.mark.parametrize(
+    "observed_at",
+    [
+        "2026-08-21T10:00:00Z",
+        "2026-08-21T15:07:00+03:07",
+        "2026-08-21T08:53:00-0307",
+        "2026-08-21T15:00:00+03",
+        "2026-08-21T15:07:01+03:07:01",
+    ],
+)
+def test_max_age_fresh_seals(observed_at: str) -> None:
     contract = read_contract(
         freshness_mode=FreshnessMode.MAX_AGE_SECONDS,
         min_source_version=None,
         max_age_seconds=7200,
     )
-    result = evaluate(env(observed_at="2026-08-21T10:00:00Z"), FULL, contract, CLOCK)
+    result = evaluate(env(observed_at=observed_at), FULL, contract, CLOCK)
     assert result.decision is Decision.SEALED
 
 
-def test_unparseable_observed_at_with_max_age_is_unknown() -> None:
+@pytest.mark.parametrize(
+    "observed_at",
+    [
+        "not-a-timestamp",
+        "2026-08-21T09:00:00",
+        "2026-08-21T15:07:00+02:67",
+        "2026-08-21T08:53:00-02:67",
+        "2026-08-21T15:07:00+0267",
+        "2026-08-21T15:07:00+03:06:60",
+        "2026-08-21T15:07:00+026700.00",
+    ],
+)
+def test_invalid_observed_at_with_max_age_is_unknown(observed_at: str) -> None:
     contract = read_contract(
         freshness_mode=FreshnessMode.MAX_AGE_SECONDS,
         min_source_version=None,
         max_age_seconds=600,
     )
-    result = evaluate(env(observed_at="not-a-timestamp"), FULL, contract, CLOCK)
-    assert result.truth_state is TruthState.UNKNOWN
-    assert "SCHEMA_INVALID" in result.reason_codes
-
-
-def test_naive_observed_at_with_max_age_is_unknown() -> None:
-    contract = read_contract(
-        freshness_mode=FreshnessMode.MAX_AGE_SECONDS,
-        min_source_version=None,
-        max_age_seconds=600,
-    )
-    result = evaluate(env(observed_at="2026-08-21T09:00:00"), FULL, contract, CLOCK)
+    result = evaluate(env(observed_at=observed_at), FULL, contract, CLOCK)
+    assert result.decision is Decision.BLOCKED
     assert result.truth_state is TruthState.UNKNOWN
     assert "SCHEMA_INVALID" in result.reason_codes
 

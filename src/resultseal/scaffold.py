@@ -21,7 +21,15 @@ from resultseal.errors import (
 )
 from resultseal.limits import Limits
 from resultseal.models import SCHEMA_VERSION, Contract, JsonValue
-from resultseal.normalize import http_target, mcp_text, missing_schema_fields
+from resultseal.normalize import (
+    ENVELOPE_KEYS,
+    http_target,
+    looks_like_mcp,
+    mcp_fields,
+    mcp_text,
+    missing_schema_fields,
+    parse_mcp_text,
+)
 from resultseal.rules import unusable_payload
 from resultseal.safeio import load_json, load_yaml, resolve_under_root
 
@@ -31,39 +39,16 @@ CONTRACT_SCHEMA_URL = (
 
 _ADAPTER_KINDS = frozenset({"mcp", "http_json", "json", "stdio", "yaml", "claim_only"})
 _EFFECT_CLAIM_TYPES = frozenset({"effect_observed", "task_complete"})
-_ENVELOPE_KEYS = frozenset(
-    {
-        "kind",
-        "tool_name",
-        "source_ref",
-        "target_ref",
-        "observation_id",
-        "tool_call_id",
-        "observed_at",
-        "evidence_refs",
-        "source_version",
-        "metadata",
-    }
-)
-_MCP_MARKER_KEYS = ("structuredContent", "isError", "outputSchema")
-_MCP_ALL_KEYS = _ENVELOPE_KEYS | {
-    "content",
-    "structuredContent",
-    "isError",
-    "outputSchema",
-    "text",
-    "_meta",
-}
 _STDIO_MARKER_KEYS = ("exit_code", "stdout", "stderr")
-_STDIO_ALL_KEYS = _ENVELOPE_KEYS | {"exit_code", "stdout", "stderr", "command", "output_format"}
-_HTTP_ALL_KEYS = _ENVELOPE_KEYS | {
+_STDIO_ALL_KEYS = ENVELOPE_KEYS | {"exit_code", "stdout", "stderr", "command", "output_format"}
+_HTTP_ALL_KEYS = ENVELOPE_KEYS | {
     "status_code",
     "body",
     "headers",
     "request_target",
     "response_target",
 }
-_JSON_ADAPTER_KEYS = _ENVELOPE_KEYS | {"body"}
+_JSON_ADAPTER_KEYS = ENVELOPE_KEYS | {"body"}
 _JSON_IDENTITY_KEYS = (
     "source_ref",
     "target_ref",
@@ -357,7 +342,7 @@ def _extract_sample(sample: object) -> _ExtractedSample:
 
     if explicit_kind == "claim_only":
         raise SchemaInvalidError("claim_only samples carry no tool evidence")
-    if explicit_kind == "mcp" or (explicit_kind is None and _looks_like_mcp(sample)):
+    if explicit_kind == "mcp" or (explicit_kind is None and looks_like_mcp(sample)):
         return _extract_mcp(sample)
     if explicit_kind == "stdio" or (explicit_kind is None and _looks_like_stdio(sample)):
         return _extract_stdio(sample)
@@ -368,16 +353,6 @@ def _extract_sample(sample: object) -> _ExtractedSample:
     if explicit_kind == "yaml":
         return _extract_yaml_adapter(sample)
     return _ExtractedSample(payload=sample)
-
-
-def _looks_like_mcp(sample: Mapping[object, object]) -> bool:
-    if any(key in sample for key in _MCP_MARKER_KEYS):
-        return True
-    return (
-        "content" in sample
-        and isinstance(sample["content"], list)
-        and set(sample) <= _MCP_ALL_KEYS
-    )
 
 
 def _looks_like_stdio(sample: Mapping[object, object]) -> bool:
@@ -397,19 +372,15 @@ def _looks_like_json_adapter(sample: Mapping[object, object]) -> bool:
 
 
 def _extract_mcp(raw: Mapping[object, object]) -> _ExtractedSample:
-    is_error = raw.get("isError", False)
-    if not isinstance(is_error, bool):
-        raise SchemaInvalidError("MCP isError field must be a boolean")
+    payload, is_error, schema = mcp_fields(raw, default_schema={})
     if is_error:
         raise SchemaInvalidError(
             "errored MCP sample cannot be used to infer a contract", detail="isError is true"
         )
-
-    payload = raw.get("structuredContent")
-    if missing_schema_fields(raw.get("outputSchema", {}), payload):
-        raise SchemaInvalidError("MCP sample is missing required output fields")
     if payload is None:
-        payload = _parse_optional_json_text(mcp_text(raw) or "")
+        payload = parse_mcp_text(mcp_text(raw) or "")
+    if missing_schema_fields(schema, payload):
+        raise SchemaInvalidError("MCP sample is missing required output fields")
     if unusable_payload(payload):
         raise SchemaInvalidError("empty MCP sample payload cannot be used to infer a contract")
     return _envelope_sample(raw, payload)
@@ -456,6 +427,8 @@ def _extract_stdio(raw: Mapping[object, object]) -> _ExtractedSample:
             payload = _parse_strict_body(stdout, label="stdio JSON stdout")
         else:
             payload = _parse_optional_json_text(stdout)
+            if isinstance(payload, (dict, list)):
+                raise SchemaInvalidError("set output_format to json to infer from JSON stdout")
     elif isinstance(stdout, (dict, list)):
         payload = stdout
     else:

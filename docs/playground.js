@@ -14,6 +14,11 @@ const CONTRACT_KEYS = [
 const REQUIRED_CONTRACT_KEYS = [
   "schema_version", "claim_type", "required_fields", "freshness", "source_ref", "target_ref",
 ];
+const MCP_CONTENT_KEYS = new Set([
+  "kind", "tool_name", "source_ref", "target_ref", "observation_id", "tool_call_id",
+  "observed_at", "evidence_refs", "source_version", "metadata", "content", "text",
+  "_meta", "resultType", "structured_content", "output_schema", "is_error",
+]);
 
 class InputError extends Error {
   constructor(code, message) {
@@ -125,8 +130,15 @@ function loadContract(raw) {
     if (!validString(value, 1024)) throw invalid(`${key} must have 1..1024 characters`);
     return value;
   };
-  const effect = has(raw, "effect_evidence_required") ? raw.effect_evidence_required : false;
-  if (typeof effect !== "boolean") throw invalid("effect_evidence_required must be boolean");
+  const requiresEvidence = ["effect_observed", "task_complete"].includes(raw.claim_type);
+  if (has(raw, "effect_evidence_required")) {
+    if (typeof raw.effect_evidence_required !== "boolean") {
+      throw invalid("effect_evidence_required must be boolean");
+    }
+    if (requiresEvidence && !raw.effect_evidence_required) {
+      throw invalid("effect_evidence_required must be true for " + raw.claim_type);
+    }
+  }
 
   const contract = {
     claim_type: raw.claim_type,
@@ -137,7 +149,7 @@ function loadContract(raw) {
     source_ref: requiredString("source_ref"),
     target_ref: requiredString("target_ref"),
     not_found_sentinel: optionalString("not_found_sentinel"),
-    effect_evidence_required: effect,
+    requiresEvidence,
   };
   if (maxAge !== null && (maxAge < 0 || maxAge > 31536000)) throw invalid("max_age_seconds must be 0..31536000");
   if (contract.freshness_mode === "max_age_seconds" && maxAge === null) {
@@ -158,6 +170,8 @@ function inferKind(raw) {
     return raw.kind;
   }
   if (["structuredContent", "isError", "outputSchema"].some((k) => has(raw, k))) return "mcp";
+  if (Array.isArray(raw.content) && Object.keys(raw).every((k) => MCP_CONTENT_KEYS.has(k)) &&
+      raw.content.every((block) => isObject(block) && typeof block.type === "string")) return "mcp";
   if (["exit_code", "stdout", "stderr"].some((k) => has(raw, k))) return "stdio";
   if (has(raw, "status_code")) return "http_json";
   return "json";
@@ -168,6 +182,49 @@ function mcpContentText(content) {
     .filter((block) => isObject(block) && block.type === "text" && typeof block.text === "string")
     .map((block) => block.text);
   return parts.length ? parts.join("\n") : null;
+}
+
+// Match Python str.lstrip(), including U+0085 and the four ASCII separators.
+const stripLeft = (text) => text.replace(/^[\p{White_Space}\u001c-\u001f]+/u, "");
+
+function missingSchemaFields(schema, payload) {
+  if (schema === undefined) return false;
+  if (!isObject(schema)) throw new InputError("SCHEMA_INVALID", "outputSchema must be an object");
+  const required = has(schema, "required") ? schema.required : [];
+  if (!Array.isArray(required) || required.some((name) => typeof name !== "string")) {
+    throw new InputError("SCHEMA_INVALID", "outputSchema.required must be an array of strings");
+  }
+  return required.some((name) => !isObject(payload) || !has(payload, name));
+}
+
+function mcpPayload(raw, metadata) {
+  if (has(raw, "structuredContent") && has(raw, "structured_content")) {
+    throw new InputError("SCHEMA_INVALID", "supply only one structured content field");
+  }
+  if (has(raw, "outputSchema") && has(raw, "output_schema")) {
+    throw new InputError("SCHEMA_INVALID", "supply only one output schema");
+  }
+  for (const key of ["isError", "is_error"]) {
+    if (has(raw, key) && typeof raw[key] !== "boolean") {
+      throw new InputError("SCHEMA_INVALID", "MCP isError must be a boolean");
+    }
+  }
+  if (has(raw, "text") && typeof raw.text !== "string") {
+    throw new InputError("SCHEMA_INVALID", "MCP text must be a string");
+  }
+  if (raw.isError || raw.is_error) metadata.protocol_conflict = true;
+  let payload = raw.structuredContent ?? raw.structured_content ?? null;
+  if (payload === null) {
+    payload = raw.text ?? (Array.isArray(raw.content) ? mcpContentText(raw.content) : null);
+    if (!metadata.protocol_conflict && payload && /^[\[{]/u.test(stripLeft(payload))) {
+      const [document, failed] = parseBody(payload);
+      if (failed) throw new InputError("PARSE_FAILED", "invalid JSON in MCP text");
+      payload = document;
+    }
+  }
+  const schema = has(raw, "outputSchema") ? raw.outputSchema : raw.output_schema;
+  if (missingSchemaFields(schema, payload)) metadata.missing_schema_fields = true;
+  return payload;
 }
 
 // Returns [payload, parseFailed]; mirrors normalize._parse_body.
@@ -221,25 +278,7 @@ function normalize(raw, nowIso) {
   } else if (kind === "yaml") {
     throw new InputError("SCHEMA_INVALID", "kind: yaml inputs need the CLI; the playground parses JSON only");
   } else if (kind === "mcp") {
-    if (has(raw, "isError") && typeof raw.isError !== "boolean") {
-      throw new InputError("SCHEMA_INVALID", "isError must be a boolean");
-    }
-    if (has(raw, "outputSchema") && !isObject(raw.outputSchema)) {
-      throw new InputError("SCHEMA_INVALID", "outputSchema must be an object");
-    }
-    const structured = raw.structuredContent ?? null;
-    const text = !has(raw, "text") && Array.isArray(raw.content) ? mcpContentText(raw.content) : raw.text;
-    payload = structured !== null ? structured : typeof text === "string" ? text : null;
-    if (raw.isError === true) extra.protocol_conflict = true;
-    if (raw.outputSchema && has(raw.outputSchema, "required")) {
-      const required = raw.outputSchema.required;
-      if (!Array.isArray(required) || required.some((name) => typeof name !== "string")) {
-        throw new InputError("SCHEMA_INVALID", "outputSchema.required must be an array of strings");
-      }
-      if (required.some((name) => !isObject(structured) || !has(structured, name))) {
-        extra.missing_schema_fields = true;
-      }
-    }
+    payload = mcpPayload(raw, extra);
   } else if (kind === "stdio") {
     if (!isInt(raw.exit_code)) throw new InputError("SCHEMA_INVALID", "exit_code must be an integer");
     if (typeof raw.command === "string") extra.command = raw.command;
@@ -278,7 +317,7 @@ function normalize(raw, nowIso) {
   }
   const evidence = raw.evidence_refs ?? [];
   if (!Array.isArray(evidence) || evidence.length > 64 ||
-      evidence.some((e) => !validString(e, 2048) || !e.trim())) {
+      evidence.some((e) => !validString(e, 2048) || !stripLeft(e))) {
     throw new InputError("SCHEMA_INVALID", "Expected up to 64 nonblank evidence references of at most 2048 characters");
   }
   const sourceVersion = raw.source_version ?? null;
@@ -314,18 +353,37 @@ function normalize(raw, nowIso) {
   return { envelope, payload };
 }
 
+function decimalValue(digit) {
+  // Unicode decimal digits come in consecutive sets starting at zero.
+  // Adjacent sets (such as mathematical fonts) share one continuous range.
+  const point = digit.codePointAt(0);
+  let first = point;
+  while (/\p{Nd}/u.test(String.fromCodePoint(first - 1))) first--;
+  return (point - first) % 10;
+}
+
+function compareText(left, right) {
+  // Python compares Unicode code points. JS string ordering uses UTF-16 units.
+  const a = Array.from(left, (ch) => ch.codePointAt(0));
+  const b = Array.from(right, (ch) => ch.codePointAt(0));
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.length - b.length;
+}
+
 function naturalCompare(left, right) {
-  const runs = (s) => s.match(/\d+|\D+/g) || [];
+  const runs = (s) => s.match(/\p{Nd}+|\P{Nd}+/gu) || [];
   const a = runs(left);
   const b = runs(right);
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const digits = /^\d+$/.test(a[i]) && /^\d+$/.test(b[i]);
-    if (digits) {
-      const x = BigInt(a[i]);
-      const y = BigInt(b[i]);
+    if (a[i] === b[i]) continue;
+    if (/^\p{Nd}/u.test(a[i]) && /^\p{Nd}/u.test(b[i])) {
+      const x = BigInt(Array.from(a[i], decimalValue).join(""));
+      const y = BigInt(Array.from(b[i], decimalValue).join(""));
       if (x !== y) return x < y ? -1 : 1;
-    } else if (a[i] !== b[i]) {
-      return a[i] < b[i] ? -1 : 1;
+    } else {
+      return compareText(a[i], b[i]);
     }
   }
   if (a.length !== b.length) return a.length < b.length ? -1 : 1;
@@ -351,7 +409,7 @@ function parseTimestamp(value) {
 }
 
 const unusable = (p) =>
-  p === null || (typeof p === "string" && !p.trim()) ||
+  p === null || (typeof p === "string" && !stripLeft(p)) ||
   (Array.isArray(p) && p.length === 0) || (isObject(p) && Object.keys(p).length === 0);
 
 function sentinelMatched(payload, sentinel) {
@@ -399,11 +457,7 @@ function evaluate(envelope, payload, contract, nowMs) {
       contract.required_fields.some((name) => !isObject(payload) || !has(payload, name))) {
     return blocked("partial", "MISSING_REQUIRED_FIELD");
   }
-  if (
-    (contract.claim_type === "effect_observed" || contract.claim_type === "task_complete") &&
-    contract.effect_evidence_required &&
-    envelope.evidence_refs.length === 0
-  ) {
+  if (contract.requiresEvidence && envelope.evidence_refs.length === 0) {
     return blocked("unverified_effect", "UNVERIFIED_EFFECT");
   }
   const sealedTruth = contract.claim_type === "not_found" ? "not_found" : "sealed";

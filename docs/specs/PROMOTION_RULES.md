@@ -25,7 +25,7 @@ The first matching row decides. Rows above the last two block the claim.
 | An age check cannot parse the supplied timestamp with a time zone | `unknown` | `SCHEMA_INVALID` |
 | The observation is too old or in the future | `stale` | `STALE_OBSERVATION` |
 | A top-level key required by the contract or MCP output schema is missing | `partial` | `MISSING_REQUIRED_FIELD` |
-| An effect or task contract requires evidence and the reference list is empty | `unverified_effect` | `UNVERIFIED_EFFECT` |
+| Claim is `effect_observed` or `task_complete` and the envelope has no evidence references | `unverified_effect` | `UNVERIFIED_EFFECT` |
 | All checks pass for `not_found` | `not_found` | `SEALED_WITH_REQUIRED_EVIDENCE` |
 | All checks pass for any other claim | `sealed` | `SEALED_WITH_REQUIRED_EVIDENCE` |
 
@@ -34,6 +34,11 @@ object containing an empty array is also populated. For example, the
 [Stripe case](../../fixtures/stripe-empty-list.yaml) blocks as `partial`
 because its list envelope lacks the required customer fields. Requiring
 only the `data` key would allow that response through.
+
+For an effect or task claim, a payload such as `{"status":"pending"}`
+can satisfy a required `status` key. It still blocks without evidence.
+The caller must verify the outcome before supplying
+[evidence references](CONFIG_CONTRACT.md#absence-and-effects).
 
 To compare empty and explicitly absent records, run this from a checkout.
 

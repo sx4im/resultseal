@@ -13,6 +13,7 @@ from resultseal.errors import (
     ContractInvalidError,
     InvalidArgumentError,
     LimitExceededError,
+    ParseFailedError,
     PathEscapeError,
     SchemaInvalidError,
 )
@@ -227,7 +228,7 @@ def test_infer_contract_non_dict_payloads_produce_empty_required_fields() -> Non
 
 
 def test_infer_contract_key_length_filter_and_64_cap() -> None:
-    huge = {f"k{i:03d}": i for i in range(80)}
+    huge: dict[str, object] = {f"k{i:03d}": i for i in range(80)}
     huge[""] = "empty-key"
     huge["x" * 257] = "too-long"
     doc = json.loads(infer_contract([huge], tool_name="big_tool"))
@@ -271,6 +272,37 @@ def test_infer_mcp_uses_flat_text_before_content_blocks() -> None:
         "content": [{"type": "text", "text": '{"other": 2}'}],
     }
     assert json.loads(infer_contract([sample]))["required_fields"] == ["id"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"content": [{"type": "text", "text": '{"id":42}'}]},
+        {"kind": "mcp", "text": '{"id":42}'},
+        {"outputSchema": {"required": ["id"]}, "text": '{"id":42}'},
+        {"kind": "mcp", "output_schema": {"required": ["id"]}, "text": '{"id":42}'},
+        {"kind": "mcp", "structured_content": {"id": 42}, "text": "{"},
+    ],
+)
+def test_mcp_sample_passes_the_contract_it_generated(fields: dict[str, object]) -> None:
+    sample = {"source_ref": "mcp://crm", "target_ref": "customer:42", **fields}
+    contract = resultseal.load_contract(json.loads(infer_contract([sample])))
+    assert contract.required_fields == ("id",)
+    assert resultseal.seal(sample, contract) == {"id": 42}
+
+
+@pytest.mark.parametrize("text", [" [1,", '{"id":1,"id":2}'])
+def test_inference_rejects_invalid_json_looking_mcp_text(text: str) -> None:
+    with pytest.raises(ParseFailedError):
+        infer_contract([{"kind": "mcp", "text": text}])
+
+
+def test_inference_needs_explicit_format_for_json_stdout() -> None:
+    sample = {"exit_code": 0, "stdout": '{"id":42}'}
+    with pytest.raises(SchemaInvalidError, match="output_format"):
+        infer_contract([sample])
+    doc = json.loads(infer_contract([{**sample, "output_format": "json"}]))
+    assert doc["required_fields"] == ["id"]
 
 
 def test_infer_contract_http_json_stdio_and_yaml_adapters() -> None:
@@ -347,6 +379,9 @@ def test_infer_contract_inconsistent_tool_names_and_effect_claims() -> None:
         {"kind": "mcp", "isError": True, "text": "boom"},
         {"isError": "yes", "structuredContent": {"id": 1}},
         {"isError": None, "structuredContent": {"id": 1}},
+        {"kind": "mcp", "is_error": True, "text": '{"id":1}'},
+        {"kind": "mcp", "output_schema": {"required": ["id"]}, "text": '{"name":"Ada"}'},
+        {"outputSchema": {}, "output_schema": {"required": ["id"]}, "text": '{"name":"Ada"}'},
         {"outputSchema": {"required": ["id"]}, "structuredContent": {"name": "Ada"}},
         {"outputSchema": {"required": "id"}, "structuredContent": {"id": 1}},
         {"kind": "mcp", "text": "", "content": [{"type": "text", "text": "secondary"}]},
