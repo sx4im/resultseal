@@ -5,7 +5,7 @@ description: Write, validate and debug ResultSeal contracts for MCP PostToolUse 
 
 # ResultSeal contracts for MCP tools
 
-Use the 0.6.x plugin and Python package together. After an MCP tool call,
+Install `resultseal>=0.6.1,<1` before enabling this plugin. After an MCP tool call,
 the hook checks the first matching contract in `.resultseal/contracts/`
 with extension `.json`, `.yaml` or `.yml`. A well-formed event within the
 1 MiB limit passes through if the tool has no contract. A block replaces

@@ -34,8 +34,15 @@ CONTRACT_DIR = Path(".resultseal") / "contracts"
 CONTRACT_SUFFIXES = (".json", ".yaml", ".yml")
 # Leave room for escaped JSON, tool arguments and host metadata.
 MAX_EVENT_BYTES = 1024 * 1024
-MIN_MINOR = 6
-PACKAGE_REQUIREMENT = f"resultseal>=0.{MIN_MINOR},<1"
+MIN_VERSION = (0, 6, 1)
+PACKAGE_REQUIREMENT = f"resultseal>={'.'.join(map(str, MIN_VERSION))},<1"
+
+
+def _compatible_version(version: str) -> bool:
+    """Older helpers can seal a stale revision or an ambiguous midnight."""
+    if not re.fullmatch(r"0\.[0-9]+\.[0-9]+", version):
+        return False
+    return tuple(map(int, version.split("."))) >= MIN_VERSION
 
 
 def find_contract(tool_name: str, cwd: object) -> Path | None:
@@ -258,9 +265,7 @@ def main(raw: bytes) -> int:
         )
         return 0
 
-    # Older helpers can accept unfinished MCP calls as complete.
-    version = re.fullmatch(r"0\.(\d+)\.\d+", resultseal.__version__)
-    if version is None or int(version[1]) < MIN_MINOR:
+    if not _compatible_version(resultseal.__version__):
         message = (
             f"ResultSeal {resultseal.__version__} is incompatible with this hook. "
             f'Run python3 -m pip install --upgrade "{PACKAGE_REQUIREMENT}" '

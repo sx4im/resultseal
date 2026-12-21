@@ -14,13 +14,14 @@ the response only if that tool has a contract.
 ## Install
 
 The host must be able to run `python3` from its `PATH`. Use Python 3.11 or
-later and pair the 0.6.x plugin with the 0.6.x Python package. Start your
-agent from the environment where you installed the package.
+later. The 0.6.1 plugin requires a stable ResultSeal release from 0.6.1
+up to but excluding 1.0. Upgrade the package before updating the plugin.
+Start your agent from the environment where you installed the package.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python3 -m pip install --upgrade 'resultseal==0.6.*'
+python3 -m pip install --upgrade 'resultseal>=0.6.1,<1'
 ```
 
 Before enabling the hook, run `python3 --version` and
@@ -37,7 +38,7 @@ If `python3` cannot import the package, the hook looks for a `resultseal`
 command on `PATH` with a direct Python interpreter path in its first line.
 This includes typical `pipx` and `uv tool` installations. Otherwise, if
 [uv](https://docs.astral.sh/uv/) is on `PATH`, the hook runs
-`uv run --with 'resultseal>=0.6,<1'`, which can download packages from
+`uv run --with 'resultseal>=0.6.1,<1'`, which can download packages from
 PyPI. Install the package in the hook's Python environment for offline use.
 
 ### Claude Code

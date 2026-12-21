@@ -691,3 +691,14 @@ Keep the zero code points in the offline rules and browser code. Test every
 set against ASCII in both directions. Numeric ties preserve the original
 versions in records. Mixed text and numeric runs retain their existing
 code point comparison. Neither runtime needs a network lookup.
+
+## D65 — 2026-12-21 — Require the corrected freshness checks in the 0.6.1 hook
+
+A hook running with a 0.6.0 package can still accept an ambiguous
+timestamp or a stale Unicode revision. Check the patch version as well as
+the minor release. Use the same minimum of 0.6.1 for the installed helper,
+the fallback command and the installation guidance. Keep the existing
+upper bound below 1.0. Update the package before the plugin.
+
+Keep the 0.6.0 tag and artifacts intact. Publish the two freshness
+corrections in 0.6.1 with their regression tests and upgrade notes.

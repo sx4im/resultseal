@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.1] — 2026-12-21
+
+This patch fixes two freshness checks that could give different answers
+for the same observation across Python versions and the playground.
+
+- **Midnight.** Python 3.14 could accept `24:00` and roll it into the next
+  day. All supported versions now block that observation with `SCHEMA_INVALID`
+  when checking age. A CLI `--now` with hour 24 exits 2. Write midnight as
+  `00:00` on the following date.
+- **Revision numbers.** A newer script's digit nine could count as text
+  and pass a minimum revision of ten. Python and the playground now use
+  the same 770 decimal digits for numeric comparison.
+
+Run `python -m pip install --upgrade "resultseal==0.6.1"` in the environment
+that runs your checks. Upgrade the Python package before updating the
+Claude Code or Codex plugin. The 0.6.1 hook requires `resultseal>=0.6.1,<1`.
+Recheck any cached decisions that depended on these inputs.
+
+Coming from 0.5.1 or earlier? Review the
+[evidence requirement for writes and completion](https://github.com/sx4im/resultseal/blob/v0.6.1/docs/specs/CONFIG_CONTRACT.md#upgrading-existing-v1-contracts)
+and [the other changes in 0.6.0](https://github.com/sx4im/resultseal/releases/tag/v0.6.0).
+
 ## [0.6.0] — 2026-12-21
 
 Compare two cached [shipping responses](https://sx4im.github.io/resultseal/?preset=stale_revision).

@@ -356,10 +356,21 @@ def run_hook_without_resultseal(project: Path, bin_dir: Path) -> subprocess.Comp
     )
 
 
-def test_outdated_package_blocks_and_explains_the_upgrade(
-    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("version", "supported"), [
+    ("0.5.1", False),
+    ("0.6.0", False),
+    ("0.6.1rc1", False),
+    ("unknown", False),
+    ("1.0.0", False),
+    ("0.6.1", True),
+    ("0.6.10", True),
+    ("0.7.0", True),
+])
+def test_hook_package_compatibility(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    version: str, supported: bool,
 ) -> None:
-    monkeypatch.setattr(resultseal, "__version__", "0.5.1")
+    monkeypatch.setattr(resultseal, "__version__", version)
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
     event = {
         "hook_event_name": "PostToolUse",
@@ -369,9 +380,12 @@ def test_outdated_package_blocks_and_explains_the_upgrade(
     }
     assert runpy.run_path(str(HOOK))["main"](json.dumps(event).encode("utf-8")) == 0
     captured = capsys.readouterr()
+    if supported:
+        assert captured.out == captured.err == ""
+        return
     response = json.loads(captured.out)
     assert response["decision"] == "block"
-    assert "resultseal>=0.6,<1" in response["reason"]
+    assert "resultseal>=0.6.1,<1" in response["reason"]
     assert _parse_single_stderr_event(captured.err)["error_code"] == "HOOK_PACKAGE_INCOMPATIBLE"
 
 
@@ -415,7 +429,7 @@ def test_missing_package_is_fetched_with_uv(
         "--quiet",
         "--no-project",
         "--with",
-        "resultseal>=0.6,<1",
+        "resultseal>=0.6.1,<1",
         "python",
         str(HOOK),
     ]

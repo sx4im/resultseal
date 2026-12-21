@@ -32,7 +32,7 @@ The core runs offline on Python 3.11+ with one runtime dependency, PyYAML.
 ## Quickstart
 
 ```bash
-python -m pip install --upgrade "resultseal>=0.6,<1"
+python -m pip install --upgrade "resultseal>=0.6.1,<1"
 ```
 
 Run this in any directory. The sample responses differ only in their

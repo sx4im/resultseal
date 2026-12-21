@@ -18,7 +18,7 @@
         "programmingLanguage": "Python",
         "runtimePlatform": "Python 3.11+",
         "license": "https://opensource.org/license/mit",
-        "version": "0.6.0",
+        "version": "0.6.1",
         "url": "https://sx4im.github.io/resultseal/"
       },
       {
@@ -49,7 +49,7 @@
   <meta name="twitter:image:alt" content="ResultSeal — Validate AI-agent tool results">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="logo.png">
-  <link rel="stylesheet" href="styles.css?v=0.6.0">
+  <link rel="stylesheet" href="styles.css?v=0.6.1">
 </head>
 <body id="top">
   <header class="topbar">
@@ -100,7 +100,7 @@
         </p>
       </div>
       <button type="button" class="copy-btn install" data-copy-target="installCmd" aria-labelledby="installAction installCmd">
-        <code id="installCmd">pip install -U "resultseal&gt;=0.6,&lt;1"</code>
+        <code id="installCmd">pip install -U "resultseal&gt;=0.6.1,&lt;1"</code>
         <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <rect x="5.5" y="5.5" width="9" height="9" rx="1.5" />
           <path d="M3.5 10.5H3A1.5 1.5 0 0 1 1.5 9V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5" />
@@ -285,7 +285,7 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre tabindex="0" role="group" aria-labelledby="label-pip"><code id="code-pip">python -m pip install --upgrade "resultseal&gt;=0.6,&lt;1"</code></pre>
+              <pre tabindex="0" role="group" aria-labelledby="label-pip"><code id="code-pip">python -m pip install --upgrade "resultseal&gt;=0.6.1,&lt;1"</code></pre>
             </div>
 
             <div class="code-panel">
@@ -381,7 +381,7 @@ JSON
                 </button>
               </div>
               <pre tabindex="0" role="group" aria-labelledby="label-claude-install"><code id="code-claude-install"># Use Python 3.11+ in an active virtual environment
-python3 -m pip install --upgrade "resultseal==0.6.*"
+python3 -m pip install --upgrade "resultseal&gt;=0.6.1,&lt;1"
 claude plugin marketplace add sx4im/resultseal
 claude plugin install resultseal@resultseal</code></pre>
             </div>
@@ -401,7 +401,7 @@ claude plugin install resultseal@resultseal</code></pre>
                 </button>
               </div>
               <pre tabindex="0" role="group" aria-labelledby="label-codex-install"><code id="code-codex-install"># Use Python 3.11+ in an active virtual environment
-python3 -m pip install --upgrade "resultseal==0.6.*"
+python3 -m pip install --upgrade "resultseal&gt;=0.6.1,&lt;1"
 codex plugin marketplace add sx4im/resultseal
 codex plugin add resultseal@resultseal</code></pre>
             </div>
@@ -727,7 +727,7 @@ codex plugin add resultseal@resultseal</code></pre>
     </div>
   </footer>
 
-  <script src="playground.js?v=0.6.0"></script>
+  <script src="playground.js?v=0.6.1"></script>
   <script>
     const EXPLANATIONS = Object.fromEntries(
       Array.from(document.querySelectorAll("#reason-codes dt"), (term) => [
