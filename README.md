@@ -5,7 +5,7 @@
 <h1 align="center">ResultSeal</h1>
 
 <p align="center">
-  Check what a tool result actually proves before passing it to an AI agent.
+  Python validation for AI agent and MCP tool results.
 </p>
 
 <p align="center">
@@ -16,34 +16,73 @@
   <a href="https://sx4im.github.io/resultseal/"><img src="https://img.shields.io/badge/playground-live-blue.svg" alt="Live playground" /></a>
 </p>
 
-A customer search returns HTTP 200 and `[]`. Can the agent tell someone
-their account doesn't exist? An empty list alone leaves that question open.
+**Can your agent tell a customer that order 991 shipped?** Two cached
+responses say `shipped`. Both have the right order ID. One predates the
+revision your application trusts.
 
-ResultSeal checks a tool response against a contract you write in JSON,
-YAML or Python. It returns a decision and reason codes. Use it in a Python
-tool, at an MCP client, or in CI. The core runs offline on Python 3.11+
-with one runtime dependency, PyYAML.
+[Try the stale response](https://sx4im.github.io/resultseal/?preset=stale_revision) ·
+[Compare the fresh response](https://sx4im.github.io/resultseal/?preset=fresh_revision) ·
+[Share a case](https://github.com/sx4im/resultseal/issues/new?template=add_fixture.md)
 
-[Try an empty lookup](https://sx4im.github.io/resultseal/?preset=empty_sql) ·
-[See a passing result](https://sx4im.github.io/resultseal/?preset=valid_mcp) ·
-[Find a first issue](https://github.com/sx4im/resultseal/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22)
+ResultSeal checks a tool response against a contract you write in Python,
+JSON or YAML. It returns a decision and reason codes before your application
+passes data to an agent. Use it in a Python tool, at an MCP client, or in CI.
+The core runs offline on Python 3.11+ with one runtime dependency, PyYAML.
 
 ## Quickstart
 
 ```bash
-python -m pip install --upgrade resultseal
+python -m pip install --upgrade "resultseal>=0.6,<1"
 ```
 
-Run this example in any directory. The contract says a customer lookup needs
-both an ID and a name from the expected source and target.
+Run this in any directory. The sample responses differ only in their
+source revision. The same contract checks the ID, status and minimum revision.
 
 ```python
 import resultseal
 
+shipping = resultseal.load_contract({
+    "schema_version": "1",
+    "claim_type": "read_complete",
+    "required_fields": [],
+    "required_values": {"order_id": "991", "status": "shipped"},
+    "freshness": {"mode": "source_version"},
+    "min_source_version": "revision-12",
+    "source_ref": "cache://orders",
+    "target_ref": "order:991",
+})
+
+for version in ("revision-9", "revision-12"):
+    response = {
+        "kind": "json",
+        "source_ref": "cache://orders",
+        "target_ref": "order:991",
+        "source_version": version,
+        "body": {"order_id": "991", "status": "shipped"},
+    }
+    result = resultseal.check(response, shipping)
+    print(version, result.decision, result.reason_codes[0])
+
+# revision-9 blocked STALE_OBSERVATION
+# revision-12 sealed SEALED_WITH_REQUIRED_EVIDENCE
+```
+
+Use the real source version supplied by the backend. A stale result calls
+for a new observation. Changing the version label would hide the problem.
+
+## Check a customer lookup
+
+Use `check` to inspect a decision, or `seal` to return the accepted payload.
+Continue in the same Python session. This lookup requires the exact ID
+and a populated name. A successful HTTP status alone is insufficient.
+
+```python
 contract = resultseal.load_contract({
     "schema_version": "1",
     "claim_type": "found",
-    "required_fields": ["customer_id", "name"],
+    "required_fields": [],
+    "non_empty_fields": ["name"],
+    "required_values": {"customer_id": "42"},
     "freshness": {"mode": "not_required"},
     "source_ref": "crm://customers",
     "target_ref": "customer:42",
@@ -58,20 +97,12 @@ def lookup(body):
         "body": body,
     }
 
-result = resultseal.check(lookup([]), contract)
-print(result.decision, result.truth_state, result.reason_codes)
-# blocked empty ('EMPTY_WITHOUT_NOT_FOUND_SENTINEL',)
-
 customer = {"customer_id": "42", "name": "Ada"}
-print(resultseal.seal(lookup(customer), contract))
-# {'customer_id': '42', 'name': 'Ada'}
-```
+resultseal.seal(lookup(customer), contract)  # -> {'customer_id': '42', 'name': 'Ada'}
 
-Use `check` when you need to inspect the decision. Use `seal` in a tool
-that should return data only when the contract passes. These examples
-continue in the same Python session.
+blank = resultseal.check(lookup({"customer_id": "42", "name": " "}), contract)
+blank.reason_codes  # -> ('EMPTY_REQUIRED_FIELD',)
 
-```python
 partial = resultseal.check(lookup({"customer_id": "42"}), contract)
 partial.sealed        # -> False
 partial.reason_codes  # -> ('MISSING_REQUIRED_FIELD',)
@@ -90,9 +121,9 @@ success response.
 ## When can an agent claim absence?
 
 If your backend explicitly returns a known value for a missing customer,
-declare a separate `not_found` contract. Here the only accepted signal is
-the string `NOT_FOUND`, either as the payload or as a top-level value.
-Choose a sentinel that cannot also appear in an unrelated field.
+declare a separate `not_found` contract. A sentinel can match the whole
+string or any top-level value. Pin it to the `status` field as well so an
+unrelated comment cannot establish absence.
 
 ```python
 absence = resultseal.load_contract({
@@ -103,10 +134,12 @@ absence = resultseal.load_contract({
     "source_ref": "crm://customers",
     "target_ref": "customer:42",
     "not_found_sentinel": "NOT_FOUND",
+    "required_values": {"status": "NOT_FOUND"},
 })
 
 resultseal.check(lookup({"status": "NOT_FOUND"}), absence).sealed  # -> True
 resultseal.check(lookup([]), absence).sealed                       # -> False
+resultseal.check(lookup({"note": "NOT_FOUND"}), absence).sealed    # -> False
 ```
 
 [Try the explicit sentinel](https://sx4im.github.io/resultseal/?preset=sentinel_found)
@@ -120,20 +153,31 @@ and change the response body to `[]` to see the decision change.
 | HTTP 404 with a JSON error | Failed HTTP transport | Blocked, `TRANSPORT_FAILED` |
 | [Slack returns `ok: false`](https://sx4im.github.io/resultseal/?preset=slack_ok_false) | The contract requires `channel`, which is missing | Blocked, `MISSING_REQUIRED_FIELD` |
 | [MCP returns `isError: true`](https://sx4im.github.io/resultseal/?preset=mcp_error) | Tool reports a protocol error | Blocked, `PROTOCOL_CONFLICT` |
+| [Empty Stripe customer list](https://sx4im.github.io/resultseal/?preset=stripe_empty_list) | The contract needs a populated `data` field | Blocked, `EMPTY_REQUIRED_FIELD` |
+| [More pages available](https://sx4im.github.io/resultseal/?preset=orders_first_page) | `has_more` must equal `false` | Blocked, `REQUIRED_VALUE_MISMATCH` |
+| [Job still running](https://sx4im.github.io/resultseal/?preset=task_running) | The required status is `done` | Blocked, `REQUIRED_VALUE_MISMATCH` |
 | [Cached revision 9](https://sx4im.github.io/resultseal/?preset=stale_revision) | Minimum revision is 12 | Blocked, `STALE_OBSERVATION` |
 | Observation identifies `customer:7` | Contract expects `customer:42` | Blocked, `TARGET_MISMATCH` |
 | Write returns a status without a reference | Effect contract requires `evidence_refs` | Blocked, `UNVERIFIED_EFFECT` |
 
-A seal means the declared checks passed. A contract with no required fields
-can accept a nonempty error object. Require the fields that identify a
-successful response. Use a schema validator for value types, nullability
-and nested structure. ResultSeal checks top-level key presence.
+A seal means the declared checks passed. A nonempty error object can
+pass a weak contract. Choose the checks that support the claim.
 
-Use actual source, target and evidence references from your integration.
-ResultSeal compares those labels and cannot independently verify their
-origin or infer the intended customer from a payload. For cached responses,
-pass the original `observed_at` or `source_version`. Omitting `observed_at`
-uses the evaluation clock.
+- `required_fields` checks that keys exist. A null value is still present.
+- `non_empty_fields` rejects null, blank strings, empty arrays and empty
+  objects. Both `false` and `0` count as populated.
+- `required_values` compares exact booleans or nonblank strings. The string
+  `"false"` differs from the boolean `false`.
+
+All three use literal top-level keys. Use a schema validator for nested
+structure and types. For a [paginated list](https://sx4im.github.io/resultseal/?preset=orders_first_page),
+`has_more: false` establishes only that no further page was reported. Your
+application must still collect the earlier pages.
+
+Supply the actual source, target and evidence references. ResultSeal compares
+labels without authenticating their origin. For cached responses, preserve
+the original `observed_at` or `source_version`. Omitting `observed_at` uses
+the evaluation clock.
 
 Run [the freshness example](https://github.com/sx4im/resultseal/blob/master/examples/freshness_window.py)
 with `python examples/freshness_window.py` from a checkout. It holds the
@@ -160,9 +204,49 @@ payload = resultseal.seal_mcp_result(
 payload  # -> {'customer_id': '42', 'name': 'Ada'}
 ```
 
-The wrappers default to the contract's source and target when the integration
-doesn't supply them. For per-request identity checks, build the adapter input
-with the actual response identity and compare it with the expected contract.
+Use the real identity from the response or client. When neither supplies
+it, the wrappers fall back to the contract labels. A fixed label cannot
+detect that a backend returned a different customer.
+
+MCP structured content takes priority. [Serialized JSON in MCP text](https://sx4im.github.io/resultseal/?preset=mcp_text)
+can also supply an object or array. Unfinished calls and reported errors
+block. For large JSON or HTTP bodies, use `resultseal.parse_json_body(text)`
+before assigning the object or array to `body`. The parser checks document
+size, duplicate keys and per-field limits.
+
+### Verify a write or completion
+
+For `task_complete` and `effect_observed`, verify the outcome independently.
+Supply `evidence_refs` on the observation or as a keyword argument to the MCP
+wrapper. ResultSeal checks for references without following them. A job
+receipt can prove submission while the job is still running.
+
+For a bodyless HTTP 204 response, compare the [empty response](https://github.com/sx4im/resultseal/blob/master/fixtures/empty-body-effect.yaml)
+with a [record of the observed HTTP status](https://github.com/sx4im/resultseal/blob/master/fixtures/effect-with-recorded-facts.yaml).
+The latter documents the status. To claim that a resource was deleted,
+verify its state independently and reference that check.
+
+```python
+job = resultseal.load_contract({
+    "schema_version": "1",
+    "claim_type": "task_complete",
+    "required_fields": [],
+    "required_values": {"job_id": "27", "status": "done"},
+    "freshness": {"mode": "not_required"},
+    "source_ref": "mcp://exports",
+    "target_ref": "job:27",
+})
+done = {"structuredContent": {"job_id": "27", "status": "done"}}
+pending = resultseal.check_mcp_result(done, job)
+pending.reason_codes  # -> ('UNVERIFIED_EFFECT',)
+
+# This example assumes the caller independently verified the completed export.
+verified = resultseal.check_mcp_result(done, job, evidence_refs=["audit://jobs/27/readback"])
+verified.sealed  # -> True
+```
+
+[Upgrading from 0.5.1 or earlier](https://github.com/sx4im/resultseal/blob/master/docs/specs/CONFIG_CONTRACT.md#upgrading-existing-v1-contracts)
+covers the mandatory evidence check and how to migrate existing contracts.
 
 ## Command line
 
@@ -187,9 +271,10 @@ template, run `resultseal init --list-templates` and
 ### Replay fixtures in CI
 
 From a [source checkout](https://github.com/sx4im/resultseal/blob/master/CONTRIBUTING.md),
-compare the empty and explicit absence cases, then replay the whole suite.
+replay the shipping example, compare absence signals, then run the whole suite.
 
 ```bash
+resultseal replay fixtures/shipping-stale.yaml fixtures/shipping-fresh.yaml
 resultseal replay fixtures/empty-result.yaml fixtures/explicit-not-found.yaml
 resultseal replay fixtures/
 resultseal replay fixtures/ --format junit > resultseal-junit.xml
@@ -262,7 +347,7 @@ for installation, hook trust, and the optional `uv` package download.
 
 [Ask a question](https://github.com/sx4im/resultseal/discussions),
 [report a bug](https://github.com/sx4im/resultseal/issues/new/choose), or
-[pick a good first issue](https://github.com/sx4im/resultseal/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22).
+[propose a fixture](https://github.com/sx4im/resultseal/issues/new?template=add_fixture.md).
 If a tool surprised you, a small fixture with fictional data makes a useful
 first contribution. The [contributor guide](https://github.com/sx4im/resultseal/blob/master/CONTRIBUTING.md)
 walks through setup, a focused test and the pull request checklist.

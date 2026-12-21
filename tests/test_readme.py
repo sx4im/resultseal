@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import re
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,13 @@ def test_readme_has_python_examples() -> None:
     assert len(BLOCKS) >= 4
 
 
+def test_playground_shares_the_runnable_quickstart() -> None:
+    page = (REPO_ROOT / "docs/index.html").read_text(encoding="utf-8")
+    sample = re.search(r'<code id="code-python">(.*?)</code>', page, re.DOTALL)
+    assert sample is not None
+    assert unescape(sample[1]).strip() == BLOCKS[0].strip()
+
+
 def test_readme_python_blocks_run_and_their_results_hold(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
@@ -49,6 +57,7 @@ def test_readme_python_blocks_run_and_their_results_hold(
             assert eval(expression, namespace) == expected, expression
             checked += 1
     assert checked >= 4
-    assert "observation blocked as empty: EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in (
-        capsys.readouterr().out
-    )
+    output = capsys.readouterr().out
+    assert "revision-9 blocked STALE_OBSERVATION" in output
+    assert "revision-12 sealed SEALED_WITH_REQUIRED_EVIDENCE" in output
+    assert "observation blocked as empty: EMPTY_WITHOUT_NOT_FOUND_SENTINEL" in output

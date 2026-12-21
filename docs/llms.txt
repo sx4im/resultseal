@@ -8,8 +8,8 @@ must verify origin, domain semantics and the contents of evidence references.
 
 ## Start here
 
-- [README](https://github.com/sx4im/resultseal#readme) includes a runnable example with an empty lookup and a complete record.
-- [Browser playground](https://sx4im.github.io/resultseal/?preset=empty_sql) evaluates JSON locally.
+- [README](https://github.com/sx4im/resultseal#quickstart) includes a runnable Python example with two revisions of the same order.
+- The browser playground evaluates JSON locally. Compare the [stale](https://sx4im.github.io/resultseal/?preset=stale_revision) and [fresh](https://sx4im.github.io/resultseal/?preset=fresh_revision) responses.
 - [Contract fields](https://github.com/sx4im/resultseal/blob/master/docs/specs/CONFIG_CONTRACT.md) cover required fields, identity, freshness, absence signals and evidence.
 - [Adapter inputs](https://github.com/sx4im/resultseal/blob/master/docs/specs/ADAPTERS.md) describe JSON, HTTP, MCP, command output and YAML.
 
@@ -24,7 +24,15 @@ or unsafe inputs raise `ResultSealError`. Handle both failure paths.
 For `kind: json` and `kind: http_json` put the payload in `body`.
 HTTP 200 alone says nothing about required fields. An empty result cannot
 establish absence. A `not_found` contract needs an explicit sentinel.
-Use `check_mcp_result` for SDK-like responses or `seal_tool` as a Python decorator.
+Use `parse_json_body` for serialized objects and arrays that would otherwise
+exceed the per-string limit. Use `check_mcp_result` for MCP responses or
+`seal_tool` as a Python decorator.
+
+Use `required_fields` for key presence, `non_empty_fields` for populated
+values and `required_values` for exact strings or booleans. All keys are
+literal and top-level. Preserve observed identity and timestamps. For
+`task_complete` and `effect_observed`, independently verify the outcome and
+pass `evidence_refs` on the observation or as an MCP wrapper keyword argument.
 
 ## Commands and reference
 

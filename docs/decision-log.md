@@ -637,3 +637,17 @@ check from Make, CI and the release gate so tests and the plugin helper
 receive the same checks as the Python package. Limit missing stub exceptions
 to PyYAML and the test-only jsonschema library. Keep framework dependencies
 in their separate example environments.
+
+## D60 — 2026-12-21 — Compare a single change across Python, fixtures and the playground
+
+Show two order responses with identical bodies. Only the source revision
+changes. Keep the README quickstart runnable from an empty directory and
+match the site example to it. Both examples also run through replay.
+Describe the limits of labels, absence signals, pagination and separately
+verified evidence. Provide a direct fixture submission path.
+
+Place the verdict before the editors and remove it when inputs change.
+Keep examples navigable by keyboard. Preserve the difference between
+integer JSON tokens and decimal or exponent spellings for integer-only
+fields. A browser without the YAML adapter must direct users to the CLI
+without predicting an exit code.

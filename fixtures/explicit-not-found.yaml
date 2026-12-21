@@ -5,6 +5,7 @@ contract:
   schema_version: "1"
   claim_type: not_found
   required_fields: []
+  required_values: {status: NOT_FOUND}
   freshness:
     mode: not_required
   min_source_version: null

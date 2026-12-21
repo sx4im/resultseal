@@ -6,11 +6,15 @@ returned, what someone might conclude, and what evidence was missing.
 
 ## Pick a task
 
-Browse [good first issues](https://github.com/sx4im/resultseal/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
-or [help wanted](https://github.com/sx4im/resultseal/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
-Check recent comments and linked pull requests. Leave a comment when you start
-so someone else can pick a different task. For questions about a contract
-or ideas for a new adapter, use [Discussions](https://github.com/sx4im/resultseal/discussions).
+[Describe a surprising response](https://github.com/sx4im/resultseal/issues/new?template=add_fixture.md)
+or [add a replay fixture](#add-a-fixture) directly. A useful pair of examples
+changes one fact. In the [shipping cases](docs/specs/FIXTURE_CATALOG.md#integration-lessons),
+only the cache revision changes.
+
+If you choose an [open issue](https://github.com/sx4im/resultseal/issues),
+check recent comments and linked pull requests. Leave a comment when you start
+so someone else can pick a different task. For help with a contract or ideas
+for a new adapter, use [Discussions](https://github.com/sx4im/resultseal/discussions).
 Report sensitive issues through [SECURITY.md](SECURITY.md).
 
 ## Make your first change
@@ -41,8 +45,9 @@ python -m resultseal replay fixtures/stripe-empty-list.yaml
 ```
 
 A `MATCH` means the result agrees with the expectation. Stripe returned an
-empty `data` array inside a nonempty object. The contract requires a customer
-ID and email, so the observation is `partial` and the claim is `blocked`.
+empty `data` array inside a nonempty object. The contract requires a
+populated `data` field. The observation is `partial` and the claim is
+`blocked` with `EMPTY_REQUIRED_FIELD`.
 You can reproduce it without an account or credentials.
 
 ## Add a fixture

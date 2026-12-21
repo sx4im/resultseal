@@ -2,20 +2,22 @@
 
 ## Shipped
 
-The offline deterministic core: envelope models, promotion rules, safe
-bounded loading, JSON/HTTP/MCP/stdio/YAML adapters, the CLI, deterministic
-reports, the `check` / `seal` Python API, a fixture corpus drawn from real
-backends, tested examples for seven agent frameworks, and a
-[Claude Code and Codex plugin](https://github.com/sx4im/resultseal/tree/master/plugins/resultseal)
-whose hook seals MCP tool results against per-tool contracts.
+The offline core checks JSON, HTTP, MCP, stdio and YAML observations.
+Contracts cover identity, freshness, field presence, populated values,
+exact strings and booleans, absence signals and evidence references.
+The [Python API](README.md#quickstart) and CLI share the same rules.
+
+[Framework examples](README.md#framework-integrations) show where to guard
+a tool. The [Claude Code and Codex plugin](plugins/resultseal/README.md)
+checks an MCP result after a tool runs. The [replay catalog](docs/specs/FIXTURE_CATALOG.md)
+shows expected decisions and reasons for individual backend responses.
 
 ## Next, only with user evidence
 
-Possible follow-up work includes more adapters, a plugin API for registering
-third-party adapters (separate from the agent plugin above), optional
-cryptographic evidence references, and integrations with existing test
-frameworks. None of these are added until users ask for them with a concrete
-failure they hit.
+Start with a [specific tool response](https://github.com/sx4im/resultseal/issues/new?template=add_fixture.md)
+and the claim it should support or block. Prefer a reproducible fixture or
+contract recipe. Consider a new adapter when the input carries a structural
+fact the current adapters cannot express.
 
 A 1.0 release will freeze the Python API alongside the already-stable
 contract schema, reason codes, and CLI exit codes once the API has had real

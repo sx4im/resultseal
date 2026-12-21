@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "resultseal"
 dynamic = ["version"]
-description = "Check AI agent and MCP tool results against explicit contracts for completeness, identity, freshness and evidence"
+description = "Python validation for AI agent and MCP tool results. Check response freshness, identity, fields and evidence offline."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
@@ -14,6 +14,8 @@ keywords = [
   "ai-agents",
   "llm",
   "mcp",
+  "mcp-response-validation",
+  "tool-output-validation",
   "tool-calling",
   "function-calling",
   "guardrails",
@@ -22,6 +24,7 @@ keywords = [
   "contract-testing",
   "langchain",
   "langgraph",
+  "openai-agents",
   "llamaindex",
   "crewai",
   "pydantic-ai",

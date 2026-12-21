@@ -11,7 +11,7 @@ See the [contributor guide](../../CONTRIBUTING.md#add-a-fixture) to add one.
 | Fixture | Expected state | Expected result |
 |---|---|---|
 | `empty-result.yaml` | `empty` | Block not-found promotion. |
-| `explicit-not-found.yaml` | `not_found` | Seal not-found if source/target match. |
+| `explicit-not-found.yaml` | `not_found` | Seal when the status matches the sentinel and the source and target match. |
 | `partial-response.yaml` | `partial` | Block. |
 | `stale-response.yaml` | `stale` | Block. |
 | `wrong-target.yaml` | `source_mismatch` | Block (`TARGET_MISMATCH`). |
@@ -28,6 +28,8 @@ See the [contributor guide](../../CONTRIBUTING.md#add-a-fixture) to add one.
 | `bare-json-payload.yaml` | `empty` | Block because the payload belongs under `body`. |
 | `empty-body-effect.yaml` | `empty` | Block because the response body is empty. |
 | `effect-with-recorded-facts.yaml` | `sealed` | Seal under this contract because the status was recorded and an evidence reference supplied. |
+| `shipping-stale.yaml` | `stale` | Revision 9 is older than the required revision 12 even though the order and status match. |
+| `shipping-fresh.yaml` | `sealed` | The same order and status at revision 12 meet all requirements. |
 | `orders-first-page.yaml` | `partial` | Block a complete read while `has_more` is true (`REQUIRED_VALUE_MISMATCH`). |
 | `task-still-running.yaml` | `partial` | A poll record cannot satisfy the required status of `done` (`REQUIRED_VALUE_MISMATCH`). |
 | `mcp-text-customer.yaml` | `sealed` | Decode the MCP text, check the exact customer ID and require a populated name. |

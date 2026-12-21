@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ResultSeal | Check AI agent and MCP tool results in Python</title>
-  <meta name="description" content="Try a customer lookup, inspect a blocked response, and write a Python contract for your tool. Run ResultSeal locally on HTTP, MCP, JSON and command output.">
+  <meta name="description" content="Validate AI agent and MCP tool responses in Python. Compare stale and fresh results in the browser, then replay tool output examples offline with the CLI.">
   <link rel="canonical" href="https://sx4im.github.io/resultseal/">
   <script type="application/ld+json">
   {
@@ -49,7 +49,7 @@
   <meta name="twitter:image:alt" content="ResultSeal — Validate AI-agent tool results">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="logo.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=0.6.0">
 </head>
 <body id="top">
   <header class="topbar">
@@ -85,7 +85,7 @@
         <a href="#playground">Playground</a>
         <a href="#why-schema-is-not-enough">What the contract adds</a>
         <a href="#quickstart">Quickstart</a>
-        <a href="#fixtures">Fixtures (25)</a>
+        <a href="#fixtures">Fixtures (27)</a>
         <a href="#reason-codes">Reason Codes (14)</a>
       </div>
     </nav>
@@ -95,13 +95,12 @@
     <section class="hero">
       <div>
         <h1>What does a tool result prove?</h1>
-        <p class="hero-sub">
-          An empty search can’t prove a customer is missing. Edit a tool response
-          or its contract to see what your agent can report.
+        <p class="hero-sub" id="exampleHint">
+          Edit the response or contract to see what your agent can report.
         </p>
       </div>
-      <button type="button" class="copy-btn install" data-copy-target="installCmd" aria-label="Copy pip install resultseal">
-        <code id="installCmd">pip install resultseal</code>
+      <button type="button" class="copy-btn install" data-copy-target="installCmd" aria-labelledby="installAction installCmd">
+        <code id="installCmd">pip install -U "resultseal&gt;=0.6,&lt;1"</code>
         <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
           <rect x="5.5" y="5.5" width="9" height="9" rx="1.5" />
           <path d="M3.5 10.5H3A1.5 1.5 0 0 1 1.5 9V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5" />
@@ -109,7 +108,7 @@
         <svg class="copy-icon-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="m2 8 4 4 8-8" />
         </svg>
-        <span class="copy-label sr-only">Copy</span>
+        <span id="installAction" class="copy-label sr-only">Copy</span>
       </button>
     </section>
 
@@ -123,38 +122,14 @@
         <button type="button" class="preset-btn" id="nextPreset" aria-label="Next example" title="Next example">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
         </button>
+        <button type="button" class="preset-btn" id="comparePreset" hidden></button>
         <button type="button" class="preset-btn" id="resetPreset" aria-label="Reset example" title="Reset example">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3v4h4M2.5 7A5.5 5.5 0 1 1 4 12" /></svg>
           <span>Reset</span>
         </button>
       </div>
 
-      <div class="editor-grid">
-        <div class="card">
-          <div class="card-header">
-            <label for="rawInput">Tool response</label>
-            <span class="card-meta">JSON</span>
-          </div>
-          <textarea id="rawInput" spellcheck="false" aria-label="Raw tool observation as JSON"></textarea>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <label for="contractInput">Contract</label>
-            <span class="card-meta">JSON</span>
-          </div>
-          <textarea id="contractInput" spellcheck="false" aria-label="Observation contract as JSON"></textarea>
-        </div>
-      </div>
-
-      <div class="action-bar">
-        <button id="evaluateBtn" type="button" class="btn-run">
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 2v12l10-6z" /></svg>
-          Evaluate contract
-        </button>
-        <p class="action-note">Runs in your browser. Your input stays on this device.</p>
-      </div>
-
-      <div id="verdictBox" class="verdict-box" role="status" aria-live="polite">
+      <div id="verdictBox" class="verdict-box" role="status" aria-live="polite" aria-atomic="true">
         <div class="verdict-head">
           <svg class="verdict-icon verdict-icon-sealed" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M10 2.5L16.5 5v4.5c0 4-2.7 7.1-6.5 8.5-3.8-1.4-6.5-4.5-6.5-8.5V5L10 2.5z" />
@@ -170,6 +145,31 @@
         </div>
         <div id="verdictDesc" class="verdict-desc"></div>
         <div id="verdictDetails" class="verdict-details"></div>
+      </div>
+
+      <div class="editor-grid">
+        <div class="card">
+          <div class="card-header">
+            <label for="rawInput">Tool response</label>
+            <span class="card-meta">JSON</span>
+          </div>
+          <textarea id="rawInput" spellcheck="false" aria-label="Tool response as JSON"></textarea>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <label for="contractInput">Contract</label>
+            <span class="card-meta">JSON</span>
+          </div>
+          <textarea id="contractInput" spellcheck="false" aria-label="Contract as JSON"></textarea>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <button id="evaluateBtn" type="button" class="btn-run" aria-keyshortcuts="Control+Enter Meta+Enter">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M4 2v12l10-6z" /></svg>
+          Evaluate contract
+        </button>
+        <p class="action-note">Runs in your browser. To evaluate, press Ctrl+Enter or ⌘+Enter.</p>
       </div>
     </section>
 
@@ -197,10 +197,14 @@
           <div class="problem-trace">
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">Slack channel lookup</span>
+                <span class="code-lang" id="label-slack">Slack channel lookup</span>
               </div>
-              <pre><code># The contract requires "channel"
-{"status_code": 200,
+              <pre tabindex="0" role="group" aria-labelledby="label-slack"><code># The contract requires "channel"
+{"kind": "http_json",
+ "status_code": 200,
+ "source_ref": "slack://conversations.info",
+ "target_ref": "channel:C0123",
+ "tool_name": "slack_conversations_info",
  "body": {"ok": false,
           "error": "channel_not_found"}}
 
@@ -227,6 +231,16 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
                 <td data-label="What a seal means">The labels match the contract. Your integration supplies the actual identity.</td>
               </tr>
               <tr>
+                <td data-label="Question">Does the result contain a value?</td>
+                <td data-label="What to supply"><code>required_fields</code> for presence or <code>non_empty_fields</code> for content</td>
+                <td data-label="What a seal means">A required key exists. A populated field also excludes null, blank text, empty arrays and empty objects. Zero and false count as populated.</td>
+              </tr>
+              <tr>
+                <td data-label="Question">Does the response report success?</td>
+                <td data-label="What to supply"><code>required_values</code> with a boolean or nonblank string</td>
+                <td data-label="What a seal means">The specified top-level value matches exactly. Try a <a href="?preset=task_running">job that is still running</a>.</td>
+              </tr>
+              <tr>
                 <td data-label="Question">Is it fresh enough?</td>
                 <td data-label="What to supply">The original timestamp or source revision</td>
                 <td data-label="What a seal means">The observation meets the configured age or version threshold.</td>
@@ -238,8 +252,8 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
               </tr>
               <tr>
                 <td data-label="Question">Did a write take effect?</td>
-                <td data-label="What to supply">An effect contract with <code>effect_evidence_required: true</code></td>
-                <td data-label="What a seal means">The result includes evidence references. Your integration must verify what those references point to.</td>
+                <td data-label="What to supply">An <code>effect_observed</code> or <code>task_complete</code> contract and independently verified <code>evidence_refs</code></td>
+                <td data-label="What a seal means">The caller supplied a reference. ResultSeal never follows it or verifies the outcome itself.</td>
               </tr>
             </tbody>
           </table>
@@ -259,8 +273,8 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
           <div class="code-stack">
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">Install (Python 3.11+)</span>
-                <button type="button" class="copy-btn" data-copy-target="code-pip">
+                <span class="code-lang" id="label-pip">Install (Python 3.11+)</span>
+                <button type="button" class="copy-btn" data-copy-target="code-pip" aria-describedby="label-pip">
                   <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="5" y="5" width="8" height="9" rx="1.5" />
                     <path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" />
@@ -271,13 +285,13 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre><code id="code-pip">python -m pip install resultseal</code></pre>
+              <pre tabindex="0" role="group" aria-labelledby="label-pip"><code id="code-pip">python -m pip install --upgrade "resultseal&gt;=0.6,&lt;1"</code></pre>
             </div>
 
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">Python · Inspect a decision</span>
-                <button type="button" class="copy-btn" data-copy-target="code-python">
+                <span class="code-lang" id="label-python">Python · Compare two revisions</span>
+                <button type="button" class="copy-btn" data-copy-target="code-python" aria-describedby="label-python">
                   <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="5" y="5" width="8" height="9" rx="1.5" />
                     <path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" />
@@ -288,28 +302,32 @@ reason_code:  MISSING_REQUIRED_FIELD</code></pre>
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre><code id="code-python">import resultseal
+              <pre tabindex="0" role="group" aria-labelledby="label-python"><code id="code-python">import resultseal
 
-contract = resultseal.load_contract({
+shipping = resultseal.load_contract({
     "schema_version": "1",
-    "claim_type": "found",
-    "required_fields": ["customer_id", "name"],
-    "freshness": {"mode": "not_required"},
-    "source_ref": "crm://customers",
-    "target_ref": "customer:42",
+    "claim_type": "read_complete",
+    "required_fields": [],
+    "required_values": {"order_id": "991", "status": "shipped"},
+    "freshness": {"mode": "source_version"},
+    "min_source_version": "revision-12",
+    "source_ref": "cache://orders",
+    "target_ref": "order:991",
 })
 
-response = {
-    "kind": "json",
-    "source_ref": "crm://customers",
-    "target_ref": "customer:42",
-    "body": [],
-}
-result = resultseal.check(response, contract)
-print(result.decision, result.truth_state)
-print(result.reason_codes)
-# blocked empty
-# ('EMPTY_WITHOUT_NOT_FOUND_SENTINEL',)</code></pre>
+for version in ("revision-9", "revision-12"):
+    response = {
+        "kind": "json",
+        "source_ref": "cache://orders",
+        "target_ref": "order:991",
+        "source_version": version,
+        "body": {"order_id": "991", "status": "shipped"},
+    }
+    result = resultseal.check(response, shipping)
+    print(version, result.decision, result.reason_codes[0])
+
+# revision-9 blocked STALE_OBSERVATION
+# revision-12 sealed SEALED_WITH_REQUIRED_EVIDENCE</code></pre>
             </div>
           </div>
         </div>
@@ -317,8 +335,8 @@ print(result.reason_codes)
         <div id="panel-cli" class="tabpanel" role="tabpanel" aria-labelledby="tab-cli" hidden>
           <div class="code-panel">
             <div class="code-bar">
-              <span class="code-lang">Shell · Run a single check</span>
-              <button type="button" class="copy-btn" data-copy-target="code-cli">
+              <span class="code-lang" id="label-cli">Shell · Run a single check</span>
+              <button type="button" class="copy-btn" data-copy-target="code-cli" aria-describedby="label-cli">
                 <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="5" y="5" width="8" height="9" rx="1.5" />
                   <path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" />
@@ -329,7 +347,7 @@ print(result.reason_codes)
                 <span class="copy-label">Copy</span>
               </button>
             </div>
-            <pre><code id="code-cli"># Run after installing ResultSeal
+            <pre tabindex="0" role="group" aria-labelledby="label-cli"><code id="code-cli"># Run after installing ResultSeal
 workdir=$(mktemp -d)
 resultseal init --template github-issue \
   --out "$workdir/contract.json"
@@ -350,8 +368,8 @@ JSON
           <div class="code-stack">
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">Claude Code &amp; Codex PostToolUse MCP hook</span>
-                <button type="button" class="copy-btn" data-copy-target="code-hook-install">
+                <span class="code-lang" id="label-claude-install">Claude Code · Install the MCP hook</span>
+                <button type="button" class="copy-btn" data-copy-target="code-claude-install" aria-describedby="label-claude-install">
                   <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="5" y="5" width="8" height="9" rx="1.5" />
                     <path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" />
@@ -362,21 +380,36 @@ JSON
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre><code id="code-hook-install"># Use Python 3.11+ in an active virtual environment
-python3 -m pip install --upgrade resultseal
-
-# Claude Code
+              <pre tabindex="0" role="group" aria-labelledby="label-claude-install"><code id="code-claude-install"># Use Python 3.11+ in an active virtual environment
+python3 -m pip install --upgrade "resultseal==0.6.*"
 claude plugin marketplace add sx4im/resultseal
-claude plugin install resultseal@resultseal
+claude plugin install resultseal@resultseal</code></pre>
+            </div>
 
-# Or for Codex:
+            <div class="code-panel">
+              <div class="code-bar">
+                <span class="code-lang" id="label-codex-install">Codex · Install the MCP hook</span>
+                <button type="button" class="copy-btn" data-copy-target="code-codex-install" aria-describedby="label-codex-install">
+                  <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="5" y="5" width="8" height="9" rx="1.5" />
+                    <path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" />
+                  </svg>
+                  <svg class="copy-icon-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                  <span class="copy-label">Copy</span>
+                </button>
+              </div>
+              <pre tabindex="0" role="group" aria-labelledby="label-codex-install"><code id="code-codex-install"># Use Python 3.11+ in an active virtual environment
+python3 -m pip install --upgrade "resultseal==0.6.*"
 codex plugin marketplace add sx4im/resultseal
 codex plugin add resultseal@resultseal</code></pre>
             </div>
 
             <p class="hook-note">
-              Save the contract below under the exact MCP tool name. In Codex,
-              review the hook in <code>/hooks</code>. A block replaces the tool
+              This example expects a CRM that returns <code>ok: true</code> on success.
+              Adjust the fields for your tool and save the contract under its exact MCP name.
+              In Codex, review the hook in <code>/hooks</code>. A block replaces the tool
               result in Codex. Claude Code shows the reason alongside the result.
               Tools without a contract pass through.
               <a href="https://github.com/sx4im/resultseal/tree/master/plugins/resultseal">Plugin setup and limits</a>
@@ -384,8 +417,8 @@ codex plugin add resultseal@resultseal</code></pre>
 
             <div class="code-panel">
               <div class="code-bar">
-                <span class="code-lang">.resultseal/contracts/mcp__crm__get_customer.json</span>
-                <button type="button" class="copy-btn" data-copy-target="code-hook-contract">
+                <span class="code-lang" id="label-hook-contract">.resultseal/contracts/mcp__crm__get_customer.json</span>
+                <button type="button" class="copy-btn" data-copy-target="code-hook-contract" aria-describedby="label-hook-contract">
                   <svg class="copy-icon-clip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="5" y="5" width="8" height="9" rx="1.5" />
                     <path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11" />
@@ -396,10 +429,12 @@ codex plugin add resultseal@resultseal</code></pre>
                   <span class="copy-label">Copy</span>
                 </button>
               </div>
-              <pre><code id="code-hook-contract">{
+              <pre tabindex="0" role="group" aria-labelledby="label-hook-contract"><code id="code-hook-contract">{
   "schema_version": "1",
   "claim_type": "found",
-  "required_fields": ["customer_id", "name"],
+  "required_fields": [],
+  "non_empty_fields": ["customer_id", "name"],
+  "required_values": {"ok": true},
   "freshness": {"mode": "not_required"},
   "source_ref": "mcp://crm",
   "target_ref": "crm:customer"
@@ -410,7 +445,7 @@ codex plugin add resultseal@resultseal</code></pre>
       </section>
 
       <section class="doc-section" id="fixtures">
-        <h2>Replay examples (25)</h2>
+        <h2>Replay examples (27)</h2>
         <p>
           From a checkout, run <code>resultseal replay fixtures/</code> to compare each
           case with its expected outcome. A blocked result can be a passing test.
@@ -419,12 +454,12 @@ codex plugin add resultseal@resultseal</code></pre>
         </p>
         <div class="filter-bar">
           <div class="filter-group" role="group" aria-label="Filter fixtures by outcome">
-            <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All (25)</button>
-            <button type="button" class="filter-btn" data-filter="blocked" aria-pressed="false">Blocked (20)</button>
-            <button type="button" class="filter-btn" data-filter="sealed" aria-pressed="false">Sealed (4)</button>
+            <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true">All (27)</button>
+            <button type="button" class="filter-btn" data-filter="blocked" aria-pressed="false">Blocked (21)</button>
+            <button type="button" class="filter-btn" data-filter="sealed" aria-pressed="false">Sealed (5)</button>
             <button type="button" class="filter-btn" data-filter="rejected" aria-pressed="false">Rejected (1)</button>
           </div>
-          <span id="fixtureCount" class="filter-count" aria-live="polite">Showing 25 of 25 fixtures</span>
+          <span id="fixtureCount" class="filter-count" aria-live="polite">Showing 27 of 27 fixtures</span>
         </div>
         <div class="table-wrap">
           <table class="doc-table fixtures-table">
@@ -437,6 +472,18 @@ codex plugin add resultseal@resultseal</code></pre>
               </tr>
             </thead>
             <tbody>
+              <tr data-outcome="blocked">
+                <td data-label="Fixture"><code>shipping-stale.yaml</code></td>
+                <td data-label="Backend / Scenario">Order 991 marked shipped at revision 9, minimum 12</td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-blocked">stale / blocked</span></td>
+                <td data-label="Playground"><a href="?preset=stale_revision" class="preset-jump" data-preset="stale_revision">Try example</a></td>
+              </tr>
+              <tr data-outcome="sealed">
+                <td data-label="Fixture"><code>shipping-fresh.yaml</code></td>
+                <td data-label="Backend / Scenario">Order 991 marked shipped at revision 12, minimum 12</td>
+                <td data-label="Outcome"><span class="outcome-badge outcome-sealed">sealed / sealed</span></td>
+                <td data-label="Playground"><a href="?preset=fresh_revision" class="preset-jump" data-preset="fresh_revision">Try example</a></td>
+              </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>orders-first-page.yaml</code></td>
                 <td data-label="Backend / Scenario">A page of orders with <code>has_more: true</code></td>
@@ -531,7 +578,7 @@ codex plugin add resultseal@resultseal</code></pre>
                 <td data-label="Fixture"><code>stale-response.yaml</code></td>
                 <td data-label="Backend / Scenario">Cached revision older than <code>min_source_version</code></td>
                 <td data-label="Outcome"><span class="outcome-badge outcome-blocked">stale / blocked</span></td>
-                <td data-label="Playground"><a href="?preset=stale_revision" class="preset-jump" data-preset="stale_revision">Try example</a></td>
+                <td data-label="Playground"><span class="cli-replay-label">CLI replay</span></td>
               </tr>
               <tr data-outcome="blocked">
                 <td data-label="Fixture"><code>wrong-target.yaml</code></td>
@@ -658,7 +705,7 @@ codex plugin add resultseal@resultseal</code></pre>
         <p>
           Seen a tool return something surprising? Use fictional data to
           <a href="https://github.com/sx4im/resultseal/blob/master/CONTRIBUTING.md">write a replay fixture</a>
-          or <a href="https://github.com/sx4im/resultseal/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22">choose a good first issue</a>.
+          or <a href="https://github.com/sx4im/resultseal/issues/new?template=add_fixture.md">propose a case</a>.
           For help with a contract, <a href="https://github.com/sx4im/resultseal/discussions">ask in Discussions</a>.
         </p>
       </section>
@@ -680,7 +727,7 @@ codex plugin add resultseal@resultseal</code></pre>
     </div>
   </footer>
 
-  <script src="playground.js"></script>
+  <script src="playground.js?v=0.6.0"></script>
   <script>
     const EXPLANATIONS = Object.fromEntries(
       Array.from(document.querySelectorAll("#reason-codes dt"), (term) => [
@@ -692,7 +739,23 @@ codex plugin add resultseal@resultseal</code></pre>
     const contractInputEl = document.getElementById("contractInput");
     const verdictBoxEl = document.getElementById("verdictBox");
     const verdictStaleEl = document.getElementById("verdictStale");
+    const comparePreset = document.getElementById("comparePreset");
+    const exampleHint = document.getElementById("exampleHint");
+    const defaultHint = exampleHint.textContent.trim();
+    const comparisons = {
+      stale_revision: {
+        next: "fresh_revision",
+        label: "See revision 12",
+        explanation: "Revision 9 is too old. This contract requires revision 12 or later.",
+      },
+      fresh_revision: {
+        next: "stale_revision",
+        label: "See revision 9",
+        explanation: "Revision 12 meets the minimum. The order ID and shipping status both match.",
+      },
+    };
     let lastEvaluated = null;
+    let comparison = null;
 
     function setVerdictStale(stale) {
       verdictBoxEl.classList.toggle("stale", stale);
@@ -701,6 +764,10 @@ codex plugin add resultseal@resultseal</code></pre>
     }
 
     function syncStaleState() {
+      // A comparison describes only the two original observations.
+      comparison = null;
+      comparePreset.hidden = true;
+      exampleHint.textContent = defaultHint;
       setVerdictStale(isVerdictStale(lastEvaluated, rawInputEl.value, contractInputEl.value));
     }
 
@@ -734,6 +801,11 @@ codex plugin add resultseal@resultseal</code></pre>
         );
         return;
       }
+      if (raw?.kind === "yaml") {
+        showVerdict("notice", "CLI ONLY", "Use the Python CLI to check YAML observations.",
+          "resultseal check response.json --contract contract.json");
+        return;
+      }
       const result = evaluateObservation(raw, contract);
       if (result.error) {
         const exitCode = result.error === "LIMIT_EXCEEDED" ? 3 : 2;
@@ -749,7 +821,7 @@ codex plugin add resultseal@resultseal</code></pre>
       showVerdict(
         sealed ? "sealed" : "blocked",
         sealed ? "SEALED" : "BLOCKED",
-        EXPLANATIONS[result.reason_codes[0]] || "",
+        comparison?.explanation || EXPLANATIONS[result.reason_codes[0]] || "",
         "truth_state: " + result.truth_state + " | reason_codes: [" + result.reason_codes.join(", ") + "]"
       );
     }
@@ -762,6 +834,12 @@ codex plugin add resultseal@resultseal</code></pre>
     function loadPreset(key, updateUrl = true) {
       presetSelect.value = key;
       const preset = PRESETS[key];
+      comparison = comparisons[key] || null;
+      comparePreset.hidden = !comparison;
+      comparePreset.textContent = comparison?.label || "";
+      exampleHint.textContent = comparison
+        ? "Can the agent say order 991 shipped? Compare the two revisions."
+        : defaultHint;
       rawInputEl.value = JSON.stringify(preset.raw, null, 2);
       contractInputEl.value = JSON.stringify(preset.contract, null, 2);
       evaluateContract();
@@ -777,12 +855,23 @@ codex plugin add resultseal@resultseal</code></pre>
       }
     }
 
-    rawInputEl.addEventListener("input", syncStaleState);
-    contractInputEl.addEventListener("input", syncStaleState);
-
-    document.getElementById("evaluateBtn").addEventListener("click", () => {
+    function evaluateAndReveal() {
       evaluateContract();
       verdictBoxEl.scrollIntoView({ block: "nearest" });
+    }
+
+    document.getElementById("evaluateBtn").addEventListener("click", evaluateAndReveal);
+    for (const editor of [rawInputEl, contractInputEl]) {
+      editor.addEventListener("input", syncStaleState);
+      editor.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          evaluateAndReveal();
+        }
+      });
+    }
+    comparePreset.addEventListener("click", () => {
+      if (comparison) loadPreset(comparison.next);
     });
 
     function stepPreset(offset) {
@@ -797,7 +886,7 @@ codex plugin add resultseal@resultseal</code></pre>
     document.getElementById("resetPreset").addEventListener("click", () => loadPreset(presetSelect.value));
 
     const requestedPreset = new URLSearchParams(window.location.search).get("preset");
-    const initialKey = Object.hasOwn(PRESETS, requestedPreset) ? requestedPreset : "empty_sql";
+    const initialKey = Object.hasOwn(PRESETS, requestedPreset) ? requestedPreset : "stale_revision";
     loadPreset(initialKey, false);
 
     // Mobile navigation drawer
@@ -888,16 +977,19 @@ codex plugin add resultseal@resultseal</code></pre>
         } else {
           copied = fallbackCopy(text);
         }
-        if (!copied) return;
+        if (!copied) {
+          copyLive.textContent = "Clipboard unavailable. Select the snippet and copy it manually.";
+          return;
+        }
         const label = btn.querySelector(".copy-label");
         btn.classList.add("copied");
         if (label) label.textContent = "Copied";
-        if (copyLive) copyLive.textContent = "Copied snippet to clipboard";
+        copyLive.textContent = "Copied snippet to clipboard";
         clearTimeout(copyTimers.get(btn));
         copyTimers.set(btn, setTimeout(() => {
           btn.classList.remove("copied");
           if (label) label.textContent = "Copy";
-          if (copyLive) copyLive.textContent = "";
+          copyLive.textContent = "";
         }, 1800));
       });
     });

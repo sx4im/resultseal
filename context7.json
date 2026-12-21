@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "ResultSeal",
-  "description": "Deterministic Python library, CLI, and Claude Code/Codex MCP PostToolUse hook for validating AI-agent tool results against explicit contracts.",
+  "description": "Python library and offline CLI for AI agent and MCP tool result validation, with a PostToolUse hook for Claude Code and Codex.",
   "excludeFolders": [
     "src",
     "tests",
@@ -10,6 +10,8 @@
   "rules": [
     "Use resultseal.load_contract(), resultseal.check(), and resultseal.seal() from the top-level package.",
     "Always place payloads under 'body' for kind='json' and kind='http_json' inputs.",
-    "ResultSeal is strictly offline and deterministic; never fabricate sentinels or bypass BlockedObservation."
+    "Use required_fields for presence, non_empty_fields for populated values and required_values for exact strings or booleans on top-level keys.",
+    "The core runs offline. Preserve the observed source, target, time and version. Never invent a sentinel or bypass BlockedObservation.",
+    "For effect_observed or task_complete, independently verify the outcome and supply evidence_refs on the observation or as an MCP wrapper keyword argument."
   ]
 }

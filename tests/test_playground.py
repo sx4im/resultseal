@@ -45,7 +45,7 @@ def _run_node(cases: list[tuple[Document, Document]]) -> dict[str, object]:
         [NODE, "-e", _RUNNER, str(PLAYGROUND), NOW.isoformat()],
         input=json.dumps(cases),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=True,
     )
     output: dict[str, object] = json.loads(completed.stdout)
@@ -370,6 +370,33 @@ def test_playground_matches_clock_precision_and_offsets() -> None:
 
 
 @requires_node
+def test_editor_distinguishes_decimal_notation_from_integer_fields() -> None:
+    assert NODE is not None
+    script = r"""
+    const assert = require("node:assert/strict");
+    const { parseDocument, evaluateObservation, PRESETS } = require(process.argv[1]);
+    const { raw, contract } = PRESETS.valid_mcp;
+    const identity = {source_ref: raw.source_ref, target_ref: raw.target_ref};
+    const check = (doc, spec = contract) => evaluateObservation({...identity, ...doc}, spec);
+    for (const code of ["200.0", "2e2", "2.00E+2", "200.00000000000001"]) {
+      const input = JSON.stringify({kind:"http_json", ...identity,
+        body:raw.structuredContent, status_code:"CODE"}).replace('"CODE"', code);
+      const http = parseDocument(input);
+      assert.equal(evaluateObservation(http, contract).error, "SCHEMA_INVALID", input);
+    }
+    const stdio = parseDocument('{"exit\\u005fcode":0.0,"stdout":"valid"}');
+    assert.equal(evaluateObservation(stdio, contract).error, "SCHEMA_INVALID");
+    const freshness = parseDocument(
+      '{"freshness":{"max_age_seconds":60.0,"mode":"max_age_seconds"}}'
+    );
+    assert.equal(check(raw, {...contract, ...freshness}).error, "CONTRACT_INVALID");
+    const body = parseDocument('{"status_code":200.0,"name":"Ada","customer_id":"42"}');
+    assert.equal(check({kind:"http_json", status_code:200, body}).decision, "sealed");
+    """
+    subprocess.run([NODE, "-e", script, str(PLAYGROUND)], check=True)
+
+
+@requires_node
 def test_playground_editor_handles_ambiguous_json_and_timestamp_boundaries() -> None:
     assert NODE is not None
     script = r"""
@@ -398,8 +425,9 @@ def test_playground_presets_match_engine_and_their_labels() -> None:
     presets = _run_node([])["presets"]
     assert isinstance(presets, dict) and presets
     assert {"stripe_empty_list", "orders_first_page", "task_running", "mcp_text"} <= presets.keys()
-    html = (REPO_ROOT / "docs/index.html").read_text(encoding="utf-8")
-    assert set(re.findall(r'\?preset=([\w-]+)', html)) <= presets.keys()
+    for path in ("README.md", "docs/index.html", "docs/llms.txt"):
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        assert set(re.findall(r'\?preset=([\w-]+)', text)) <= presets.keys(), path
     cases = [(p["raw"], p["contract"]) for p in presets.values()]
     results = _run_node(cases)["results"]
     assert isinstance(results, list)
@@ -407,6 +435,38 @@ def test_playground_presets_match_engine_and_their_labels() -> None:
         engine = _python_verdict(preset["raw"], preset["contract"])
         assert _js_verdict(js_result) == engine, key
         assert engine.get("decision") == preset["expect"], key
+
+
+@requires_node
+def test_slack_walkthrough_reproduces_the_blocked_preset() -> None:
+    presets = _run_node([])["presets"]
+    assert isinstance(presets, dict)
+    slack = presets["slack_ok_false"]
+    page = (REPO_ROOT / "docs/index.html").read_text(encoding="utf-8")
+    example = page.split('aria-labelledby="label-slack"><code>', 1)[1].split("</code>", 1)[0]
+    raw, _ = json.JSONDecoder().raw_decode(example[example.index("{"):])
+    assert raw == slack["raw"]
+    assert _python_verdict(raw, slack["contract"])["reason_codes"] == ["MISSING_REQUIRED_FIELD"]
+
+
+@requires_node
+def test_shipping_examples_differ_only_in_source_version() -> None:
+    presets = _run_node([])["presets"]
+    assert isinstance(presets, dict)
+    stale, fresh = presets["stale_revision"], presets["fresh_revision"]
+    for kind, preset in (("stale", stale), ("fresh", fresh)):
+        path = REPO_ROOT / "fixtures" / f"shipping-{kind}.yaml"
+        fixture = load_yaml(path.read_bytes(), Limits())
+        assert isinstance(fixture, dict)
+        assert preset["contract"] == fixture["contract"]
+        assert preset["raw"] == fixture["input"]
+    assert stale["contract"] == fresh["contract"]
+    assert stale["raw"]["source_version"] == "revision-9"
+    assert fresh["raw"] == {**stale["raw"], "source_version": "revision-12"}
+    assert _python_verdict(stale["raw"], stale["contract"])["reason_codes"] == [
+        "STALE_OBSERVATION"
+    ]
+    assert _python_verdict(fresh["raw"], fresh["contract"])["decision"] == "sealed"
 
 
 def test_pages_static_seo_and_assets_are_in_sync() -> None:
@@ -422,6 +482,7 @@ def test_pages_static_seo_and_assets_are_in_sync() -> None:
         assert (docs / name).is_file(), name
 
     html = (docs / "index.html").read_text(encoding="utf-8")
+    assert html.index('id="verdictBox"') < html.index('id="rawInput"')
     assert 'src="logo.png"' in html
     assert 'href="favicon.png"' in html
     assert "social-preview.png" in html

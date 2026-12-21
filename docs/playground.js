@@ -29,7 +29,10 @@ class InputError extends Error {
 }
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const isInt = (v) => typeof v === "number" && Number.isInteger(v);
+// JSON.parse collapses 200, 200.0 and 2e2 to one number. Only the first
+// spelling represents a Python integer. Keep the distinction out of payloads.
+const decimalFields = new WeakMap();
+const integerField = (obj, key) => Number.isInteger(obj[key]) && !decimalFields.get(obj)?.has(key);
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 const validString = (v, max) => typeof v === "string" && v.length > 0 && Array.from(v).length <= max;
 // Match Python str.lstrip(), including U+0085 and the four ASCII separators.
@@ -41,17 +44,27 @@ function parseDocument(text) {
     throw new InputError("LIMIT_EXCEEDED", "JSON input exceeds 128 KiB");
   }
   const value = JSON.parse(text);
-  // JSON.parse keeps only the last occurrence of a key. Scan the validated
-  // text, skipping quoted values, to catch duplicates before using the result.
+  // Scan the validated text for duplicate keys and decimal or exponent
+  // notation. The JSON decoder has already checked the complete numeric token.
   const objects = [];
-  for (const [token] of text.matchAll(/"(?:\\.|[^"\\])*"\s*:?|[{}]/g)) {
-    if (token === "{") objects.push(new Set());
-    else if (token === "}") objects.pop();
-    else if (token.endsWith(":")) {
-      const name = JSON.parse(token.slice(0, -1));
-      const keys = objects.at(-1);
+  let next = value;
+  const tokens = /("(?:\\.|[^"\\])*")(\s*:\s*(-?\d+[.eE])?)?|[{}]/g;
+  for (const [token, quoted, colon, decimal] of text.matchAll(tokens)) {
+    if (token === "{") {
+      objects.push({ keys: new Set(), parent: next });
+      next = null;
+    } else if (token === "}") {
+      objects.pop();
+    } else if (colon) {
+      const name = JSON.parse(quoted);
+      const { keys, parent } = objects.at(-1);
       if (keys.has(name)) throw new SyntaxError("Duplicate key in JSON object");
       keys.add(name);
+      next = isObject(parent) ? parent[name] : null;
+      if (decimal && isObject(parent)) {
+        if (!decimalFields.has(parent)) decimalFields.set(parent, new Set());
+        decimalFields.get(parent).add(name);
+      }
     }
   }
   return value;
@@ -131,7 +144,9 @@ function loadContract(raw) {
   }
   if (!FRESHNESS_MODES.includes(freshness.mode)) throw invalid("freshness.mode is not valid");
   const maxAge = freshness.max_age_seconds ?? null;
-  if (maxAge !== null && !isInt(maxAge)) throw invalid("max_age_seconds must be an integer or null");
+  if (maxAge !== null && !integerField(freshness, "max_age_seconds")) {
+    throw invalid("max_age_seconds must be an integer or null");
+  }
   if (!CLAIM_TYPES.includes(raw.claim_type)) throw invalid("claim_type is not a declared claim class");
 
   const optionalString = (key) => {
@@ -291,7 +306,7 @@ function normalize(raw, nowIso) {
   let defaults = {};
 
   if (kind === "http_json") {
-    if (!isInt(raw.status_code)) throw new InputError("SCHEMA_INVALID", "status_code must be an integer");
+    if (!integerField(raw, "status_code")) throw new InputError("SCHEMA_INVALID", "status_code must be an integer");
     if (has(raw, "response_target") && has(raw, "target_ref") && raw.target_ref !== raw.response_target) {
       throw new InputError("SCHEMA_INVALID", "target_ref conflicts with response_target");
     }
@@ -316,7 +331,7 @@ function normalize(raw, nowIso) {
   } else if (kind === "mcp") {
     payload = mcpPayload(raw, extra);
   } else if (kind === "stdio") {
-    if (!isInt(raw.exit_code)) throw new InputError("SCHEMA_INVALID", "exit_code must be an integer");
+    if (!integerField(raw, "exit_code")) throw new InputError("SCHEMA_INVALID", "exit_code must be an integer");
     if (typeof raw.command === "string") extra.command = raw.command;
     const stdout = raw.stdout;
     if (raw.exit_code !== 0) {
@@ -529,7 +544,33 @@ function evaluateObservation(raw, rawContract, now = new Date()) {
   }
 }
 
+function shippingExample(revision, expect) {
+  return {
+    label: "Order 991 · revision " + revision,
+    expect,
+    raw: {
+      kind: "json",
+      source_ref: "cache://orders",
+      target_ref: "order:991",
+      source_version: "revision-" + revision,
+      body: { order_id: "991", status: "shipped" },
+    },
+    contract: {
+      schema_version: "1",
+      claim_type: "read_complete",
+      required_fields: [],
+      required_values: { order_id: "991", status: "shipped" },
+      freshness: { mode: "source_version" },
+      min_source_version: "revision-12",
+      source_ref: "cache://orders",
+      target_ref: "order:991",
+    },
+  };
+}
+
 const PRESETS = {
+  stale_revision: shippingExample(9, "blocked"),
+  fresh_revision: shippingExample(12, "sealed"),
   orders_first_page: {
     label: "Order list with another page",
     expect: "blocked",
@@ -688,31 +729,12 @@ const PRESETS = {
       target_ref: "user:admin",
     },
   },
-  stale_revision: {
-    label: "Stale cached revision",
-    expect: "blocked",
-    raw: {
-      kind: "json",
-      source_ref: "cache://orders",
-      target_ref: "order:991",
-      source_version: "revision-9",
-      body: { order_id: "991", status: "shipped" },
-    },
-    contract: {
-      schema_version: "1",
-      claim_type: "read_complete",
-      required_fields: ["order_id", "status"],
-      freshness: { mode: "source_version" },
-      min_source_version: "revision-12",
-      source_ref: "cache://orders",
-      target_ref: "order:991",
-    },
-  },
   sentinel_found: {
     label: "Explicit not-found sentinel",
     expect: "sealed",
     raw: {
-      kind: "json",
+      kind: "http_json",
+      status_code: 200,
       source_ref: "fixture://directory",
       target_ref: "customer:42",
       body: { status: "NOT_FOUND" },
@@ -721,6 +743,7 @@ const PRESETS = {
       schema_version: "1",
       claim_type: "not_found",
       required_fields: [],
+      required_values: { status: "NOT_FOUND" },
       freshness: { mode: "not_required" },
       source_ref: "fixture://directory",
       target_ref: "customer:42",

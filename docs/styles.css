@@ -307,11 +307,11 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-block: clamp(24px, 3.5vw, 46px) clamp(22px, 2.6vw, 32px);
+  padding-block: clamp(18px, 1.6vw, 24px) 16px;
 }
 
 .hero h1 {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   color: var(--text-bright);
   font-size: clamp(1.9rem, 3.4vw, 2.65rem);
   font-weight: 700;
@@ -322,7 +322,7 @@ a {
 
 .hero-sub {
   margin: 0;
-  max-width: 65ch;
+  max-width: 68ch;
   color: var(--text);
   font-size: clamp(15px, 1.4vw, 16px);
   line-height: 1.55;
@@ -330,6 +330,9 @@ a {
 }
 
 .copy-btn.install {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
   min-height: 44px;
   gap: 18px;
   padding: 10px 14px;
@@ -391,6 +394,17 @@ a {
   transition: transform 150ms var(--ease-out), background-color 160ms ease;
 }
 
+.preset-btn[hidden] {
+  display: none;
+}
+
+#comparePreset {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .preset-btn svg {
   width: 15px;
   height: 15px;
@@ -407,39 +421,33 @@ a {
   font-size: 13px;
 }
 
-@media (max-width: 599px) {
+@media (max-width: 719px) {
   .presets {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
   }
 
   .presets label {
-    width: 100%;
+    grid-column: 1 / -1;
     font-size: 13px;
     color: var(--text-muted);
   }
 
   #preset {
-    flex: 1;
+    width: 100%;
+    grid-column: 1 / -1;
+  }
+
+  #comparePreset {
+    justify-self: start;
+  }
+
+  #resetPreset {
+    grid-column: 4;
   }
 
   #resetPreset span {
     display: none;
-  }
-}
-
-@media (max-width: 420px) {
-  .presets label {
-    width: auto;
-    margin-right: auto;
-  }
-
-  #preset {
-    order: 1;
-    flex-basis: 100%;
-  }
-
-  #resetPreset {
-    margin-left: 0;
   }
 }
 
@@ -492,7 +500,7 @@ textarea {
   display: block;
   width: 100%;
   min-width: 0;
-  height: 264px;
+  height: 300px;
   padding: 12px 14px;
   border: 0;
   background: var(--code-bg);
@@ -500,7 +508,7 @@ textarea {
   caret-color: var(--accent);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  line-height: 1.48;
+  line-height: 1.42;
   resize: vertical;
   scrollbar-color: var(--border-strong) var(--code-bg);
   scrollbar-width: thin;
@@ -513,7 +521,7 @@ textarea:focus-visible {
 
 @media (max-width: 767px) {
   textarea {
-    height: 190px;
+    height: 225px;
   }
 }
 
@@ -523,7 +531,6 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
 }
 
 .btn-run {
@@ -567,7 +574,9 @@ textarea:focus-visible {
   max-width: 100%;
   border-radius: 10px;
   border: 1px solid var(--border);
-  padding: 16px 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  scroll-margin-block-end: 14px;
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out),
     border-color 160ms ease, background-color 160ms ease;
 }
@@ -582,6 +591,11 @@ textarea:focus-visible {
   display: block;
   border-color: var(--crimson-border);
   background: var(--crimson-tint);
+}
+
+.verdict-box.notice {
+  display: block;
+  background: var(--surface);
 }
 
 .verdict-box.stale {
@@ -668,15 +682,49 @@ textarea:focus-visible {
 .verdict-desc {
   font-size: 14.5px;
   color: var(--text-bright);
+  overflow-wrap: anywhere;
 }
 
 .verdict-details {
-  margin-top: 10px;
+  margin-top: 4px;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-muted);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 720px) {
+  .verdict-box.sealed,
+  .verdict-box.notice,
+  .verdict-box.blocked {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    column-gap: 22px;
+    min-height: 76px;
+  }
+
+  .verdict-head {
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+
+  .verdict-box.stale .verdict-head {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 860px) and (max-height: 750px) {
+  .hero {
+    padding-block: 14px;
+  }
+
+  .verdict-box.sealed,
+  .verdict-box.blocked {
+    min-height: 70px;
+    padding-block: 9px;
+  }
 }
 
 /* Documentation sections */
@@ -855,6 +903,10 @@ textarea:focus-visible {
   color: var(--text-bright);
   scrollbar-color: var(--border-strong) var(--code-bg);
   scrollbar-width: thin;
+}
+
+.code-panel pre:focus-visible {
+  outline-offset: -3px;
 }
 
 .code-panel pre code {
@@ -1112,7 +1164,7 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
-/* 12 decision reason codes */
+/* Decision reason codes */
 .reason-grid {
   margin: 0;
   display: grid;
@@ -1262,15 +1314,6 @@ textarea:focus-visible {
   }
 
   .verdict-box {
-    transition: opacity 120ms ease;
-    transform: none;
-  }
-
-  @starting-style {
-    .verdict-box.sealed,
-    .verdict-box.blocked {
-      opacity: 0;
-      transform: none;
-    }
+    transition: none;
   }
 }

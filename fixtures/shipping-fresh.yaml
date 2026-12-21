@@ -1,0 +1,28 @@
+fixture_version: 1
+name: shipping-fresh
+claim_type: read_complete
+contract:
+  schema_version: "1"
+  claim_type: read_complete
+  required_fields: []
+  required_values:
+    order_id: "991"
+    status: shipped
+  freshness:
+    mode: source_version
+  min_source_version: revision-12
+  source_ref: cache://orders
+  target_ref: order:991
+input:
+  kind: json
+  source_ref: cache://orders
+  target_ref: order:991
+  source_version: revision-12
+  body:
+    order_id: "991"
+    status: shipped
+expected:
+  truth_state: sealed
+  decision: sealed
+  reason_codes:
+    - SEALED_WITH_REQUIRED_EVIDENCE
