@@ -345,6 +345,10 @@ a {
   color: var(--text-bright);
 }
 
+.install code span {
+  display: inline-block;
+}
+
 .install code::before {
   content: "$ ";
   color: var(--accent-text);

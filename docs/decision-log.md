@@ -702,3 +702,10 @@ upper bound below 1.0. Update the package before the plugin.
 
 Keep the 0.6.0 tag and artifacts intact. Publish the two freshness
 corrections in 0.6.1 with their regression tests and upgrade notes.
+
+## D66 — 2026-12-21 — Keep the package requirement together on small screens
+
+Give the quoted package requirement its own inline box. On a small
+screen the browser can break the installation command before the package
+name and preserve the complete version range. The copy button still reads
+the same plain text, including one space before the opening quote.
