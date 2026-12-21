@@ -709,3 +709,15 @@ Give the quoted package requirement its own inline box. On a small
 screen the browser can break the installation command before the package
 name and preserve the complete version range. The copy button still reads
 the same plain text, including one space before the opening quote.
+
+## D67 — 2026-12-21 — Describe the checks a response must pass
+
+The repository description names freshness, target identity and required
+fields. An HTTP 200 response can still contain an application error. The
+contract determines whether that response supports the claim.
+
+Run `resultseal replay fixtures/slack-ok-false-200.yaml` from the checkout.
+The response contains `"ok": false` and no `channel`. Requiring `channel`
+blocks it with `MISSING_REQUIRED_FIELD`. Removing that requirement lets
+the same body pass. Replacing it with `"required_values": {"ok": true}`
+blocks the response with `REQUIRED_VALUE_MISMATCH`.
