@@ -54,14 +54,18 @@ def run_hook_raw(
         "tool_response": tool_response,
         "tool_use_id": "toolu_01",
     }
+    return run_hook_stdin(project, json.dumps(event))
+
+
+def run_hook_stdin(project: Path, event: str) -> subprocess.CompletedProcess[str]:
     env = {"PATH": "", "CLAUDE_PROJECT_DIR": str(project)}
     if (REPO_ROOT / "src").is_dir():
         env["PYTHONPATH"] = str(REPO_ROOT / "src")
     return subprocess.run(
         [sys.executable, str(HOOK)],
-        input=json.dumps(event),
+        input=event,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=False,
         env=env,
     )
@@ -102,10 +106,144 @@ def test_codex_structured_content_complete_passes(project: Path) -> None:
     assert run_hook(project, response) == {}
 
 
+@pytest.fixture
+def guarded_lookup(project: Path) -> Path:
+    contract = {
+        **CONTRACT,
+        "required_fields": [],
+        "non_empty_fields": ["customer_id", "name"],
+        "required_values": {"ok": True},
+    }
+    path = project / ".resultseal" / "contracts" / f"{TOOL}.json"
+    path.write_text(json.dumps(contract), encoding="utf-8")
+    return project
+
+
+def test_hook_passes_populated_fields_with_matching_value(guarded_lookup: Path) -> None:
+    customer = {"customer_id": "42", "name": "Ada", "ok": True}
+    assert run_hook(guarded_lookup, text_blocks(customer)) == {}
+    assert run_hook(guarded_lookup, {"structuredContent": customer}) == {}
+
+
+@pytest.mark.parametrize(
+    ("customer", "reason"),
+    [
+        ({"customer_id": "42", "name": "Ada"}, "MISSING_REQUIRED_FIELD"),
+        ({"customer_id": "42", "name": " ", "ok": True}, "EMPTY_REQUIRED_FIELD"),
+        ({"customer_id": "42", "name": "Ada", "ok": False}, "REQUIRED_VALUE_MISMATCH"),
+        ({"customer_id": "42", "name": "Ada", "ok": 1}, "REQUIRED_VALUE_MISMATCH"),
+    ],
+)
+def test_hook_blocks_incomplete_lookup(
+    guarded_lookup: Path, customer: dict[str, object], reason: str
+) -> None:
+    completed = run_hook_raw(guarded_lookup, text_blocks(customer))
+    assert completed.returncode == 0, completed.stderr
+    output = json.loads(completed.stdout)
+    assert output["decision"] == "block"
+    assert reason in output["reason"]
+    event = _parse_single_stderr_event(completed.stderr)
+    assert event["truth_state"] == "partial"
+    assert event["error_code"] == reason
+
+
+def test_hook_cannot_verify_task_completion_from_the_tool(project: Path) -> None:
+    tool = "mcp__jobs__get_task"
+    contract = {
+        "schema_version": "1",
+        "claim_type": "task_complete",
+        "required_fields": [],
+        "required_values": {"status": "done"},
+        "freshness": {"mode": "not_required"},
+        "source_ref": "mcp://jobs",
+        "target_ref": "job:42",
+    }
+    path = project / ".resultseal" / "contracts" / f"{tool}.json"
+    path.write_text(json.dumps(contract), encoding="utf-8")
+    response = {"structuredContent": {"status": "done"}}
+    reported = {**response, "evidence_refs": ["tool:42"]}
+    for result in (response, reported):
+        blocked = run_hook(project, result, tool)
+        assert blocked["decision"] == "block"
+        assert "UNVERIFIED_EFFECT" in str(blocked["reason"])
+
+    verified = resultseal.check_mcp_result(reported, contract, evidence_refs=["receipt:42"])
+    assert verified.sealed
+    assert verified.record()["evidence_refs"] == ["receipt:42"]
+
+
 def test_is_error_result_is_blocked(project: Path) -> None:
     response = {"content": [{"type": "text", "text": "upstream timeout"}], "isError": True}
     output = run_hook(project, response)
     assert "PROTOCOL_CONFLICT" in str(output["reason"])
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        '{"isError":true,"isError":false,"structuredContent":{"customer_id":"42","name":"Ada"}}',
+        '{"structuredContent":{"customer_id":"99","customer_id":"42","name":"Ada"}}',
+        '{"structuredContent":{"customer_id":"42","name":"Ada","balance":NaN}}',
+    ],
+    ids=["duplicate-isError", "duplicate-customer-id", "nonfinite-number"],
+)
+def test_malformed_guarded_response_blocks(project: Path, response: str) -> None:
+    event = (
+        '{"hook_event_name":"PostToolUse","tool_name":"mcp__crm__get_customer",'
+        f'"tool_response":{response}}}'
+    )
+    completed = run_hook_stdin(project, event)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["decision"] == "block"
+    assert _parse_single_stderr_event(completed.stderr)["error_code"] == "PARSE_FAILED"
+
+
+def test_duplicate_keys_in_unguarded_response_pass_through(project: Path) -> None:
+    event = (
+        '{"hook_event_name":"PostToolUse","tool_name":"mcp__crm__list_customers",'
+        '"tool_response":{"isError":true,"isError":false}}'
+    )
+    completed = run_hook_stdin(project, event)
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, "", "")
+
+
+def assert_unroutable_event_blocks(project: Path, event: str, code: str) -> None:
+    completed = run_hook_stdin(project, event)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["decision"] == "block"
+    error = _parse_single_stderr_event(completed.stderr)
+    assert error["event_type"] == "resultseal.error"
+    assert error["error_code"] == code
+    assert error["tool_name"] == "unknown"
+    assert error["contract"] is None
+    assert error["resultseal_version"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        '{"hook_event_name":"PostToolUse",',
+        '[]',
+        '{"hook_event_name":"PostToolUse"}',
+        '{"hook_event_name":"PostToolUse","tool_name":" "}',
+        '{"hook_event_name":"PostToolUse","tool_name":"mcp__crm__get_customer",'
+        '"tool_name":"mcp__crm__list_customers","tool_response":[]}',
+    ],
+    ids=["invalid-json", "non-object", "missing-name", "blank-name", "ambiguous-tool-name"],
+)
+def test_unroutable_hook_event_blocks(project: Path, event: str) -> None:
+    assert_unroutable_event_blocks(project, event, "PARSE_FAILED")
+
+
+def test_hook_event_limit_counts_utf8_bytes(project: Path) -> None:
+    event = (
+        '{"hook_event_name":"PostToolUse","tool_name":"mcp__crm__get_customer",'
+        '"tool_response":{"structuredContent":{"customer_id":"42","name":"Zoë"}}}'
+    )
+    event += " " * (1_048_576 - len(event.encode("utf-8")))
+    at_limit = run_hook_stdin(project, event)
+    assert (at_limit.returncode, at_limit.stdout, at_limit.stderr) == (0, "", "")
+    assert_unroutable_event_blocks(project, event + " ", "LIMIT_EXCEEDED")
 
 
 @pytest.mark.parametrize(
@@ -114,6 +252,19 @@ def test_is_error_result_is_blocked(project: Path) -> None:
         ({"text": ""}, "EMPTY_WITHOUT_NOT_FOUND_SENTINEL"),
         ({"outputSchema": {"required": ["email"]}}, "MISSING_REQUIRED_FIELD"),
         ({"isError": "true"}, "SCHEMA_INVALID"),
+        ({"resultType": None}, "SCHEMA_INVALID"),
+        ({"resultType": "input_required"}, "PROTOCOL_CONFLICT"),
+        ({"result_type": "task"}, "PROTOCOL_CONFLICT"),
+        ({"resultType": "complete", "result_type": "unknown"}, "PROTOCOL_CONFLICT"),
+        (
+            {
+                "content": [
+                    {"type": "text", "text": None},
+                    *text_blocks({"customer_id": "42", "name": "Ada"}),
+                ]
+            },
+            "SCHEMA_INVALID",
+        ),
         ({"source_ref": "mcp://other"}, "SOURCE_MISMATCH"),
         ({"text": '{"customer_id":'}, "PARSE_FAILED"),
     ],
@@ -188,7 +339,7 @@ def test_outdated_package_blocks_and_explains_the_upgrade(
         "tool_name": TOOL,
         "tool_response": {"structuredContent": {"customer_id": "42", "name": "Ada"}},
     }
-    assert runpy.run_path(str(HOOK))["main"](json.dumps(event)) == 0
+    assert runpy.run_path(str(HOOK))["main"](json.dumps(event).encode("utf-8")) == 0
     captured = capsys.readouterr()
     response = json.loads(captured.out)
     assert response["decision"] == "block"
@@ -217,7 +368,7 @@ def run_delegated_hook(project: Path) -> str:
             "tool_response": [],
         }
     )
-    assert runpy.run_path(str(HOOK))["main"](event) == 0
+    assert runpy.run_path(str(HOOK))["main"](event.encode("utf-8")) == 0
     return event
 
 

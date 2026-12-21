@@ -39,6 +39,10 @@ observations. Treat all three as trusted inputs to the decision.
 5. **Execution environment.** Review hooks before enabling them. The optional
    [plugin](../../plugins/resultseal/README.md) runs outside the core. Its
    `uv` fallback can install a package from a registry. Preinstall the package
-   for offline use. Tools without matching contracts pass through.
+   for offline use. The hook reads at most 1 MiB of UTF-8 JSON plus one
+   byte to detect overflow. This separate bound includes the host metadata
+   and tool arguments. It blocks malformed JSON, ambiguous routing fields
+   and oversized events before selecting a contract. Other well-formed
+   events without a matching contract pass through.
 
 Use the [security reporting process](../../SECURITY.md) for sensitive reports.

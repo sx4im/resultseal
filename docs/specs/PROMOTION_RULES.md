@@ -15,7 +15,7 @@ The first matching row decides. Rows above the last two block the claim.
 | Only an attempt or dispatch is recorded | `unknown` | `NO_DISPATCH` |
 | Transport failed | `unknown` | `TRANSPORT_FAILED` |
 | The adapter classified the payload as unparseable | `parse_error` | `PARSE_FAILED` |
-| The tool reported a protocol conflict such as MCP `isError: true` | `unknown` | `PROTOCOL_CONFLICT` |
+| The MCP tool reported an error or supplied a `resultType` other than `complete` | `unknown` | `PROTOCOL_CONFLICT` |
 | A caller supplied an envelope already classified as empty, partial, stale, mismatched, unverified or unknown | The supplied blocking state | `SCHEMA_INVALID` |
 | Payload is null, blank text, `[]` or `{}` | `empty` | `EMPTY_WITHOUT_NOT_FOUND_SENTINEL` |
 | A populated `not_found` response lacks the configured sentinel | `observed` | `EMPTY_WITHOUT_NOT_FOUND_SENTINEL` |

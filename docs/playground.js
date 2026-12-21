@@ -18,7 +18,7 @@ const REQUIRED_CONTRACT_KEYS = [
 const MCP_CONTENT_KEYS = new Set([
   "kind", "tool_name", "source_ref", "target_ref", "observation_id", "tool_call_id",
   "observed_at", "evidence_refs", "source_version", "metadata", "content", "text",
-  "_meta", "resultType", "structured_content", "output_schema", "is_error",
+  "_meta", "result_type", "structured_content", "output_schema", "is_error",
 ]);
 
 class InputError extends Error {
@@ -183,7 +183,8 @@ function inferKind(raw) {
     if (!KINDS.includes(raw.kind)) throw new InputError("SCHEMA_INVALID", "unknown input kind");
     return raw.kind;
   }
-  if (["structuredContent", "isError", "outputSchema"].some((k) => has(raw, k))) return "mcp";
+  const mcpKeys = ["structuredContent", "isError", "outputSchema", "resultType"];
+  if (mcpKeys.some((k) => has(raw, k))) return "mcp";
   if (Array.isArray(raw.content) && Object.keys(raw).every((k) => MCP_CONTENT_KEYS.has(k)) &&
       raw.content.every((block) => isObject(block) && typeof block.type === "string")) return "mcp";
   if (["exit_code", "stdout", "stderr"].some((k) => has(raw, k))) return "stdio";
@@ -192,9 +193,19 @@ function inferKind(raw) {
 }
 
 function mcpContentText(content) {
-  const parts = content
-    .filter((block) => isObject(block) && block.type === "text" && typeof block.text === "string")
-    .map((block) => block.text);
+  if (content === undefined) return null;
+  if (!Array.isArray(content)) throw new InputError("SCHEMA_INVALID", "MCP content must be an array");
+  const parts = [];
+  for (const block of content) {
+    if (!isObject(block) || typeof block.type !== "string" || !stripLeft(block.type)) {
+      throw new InputError("SCHEMA_INVALID", "Each MCP block needs a nonblank type");
+    }
+    if (block.type !== "text") continue;
+    if (typeof block.text !== "string") {
+      throw new InputError("SCHEMA_INVALID", "An MCP text block needs a string text field");
+    }
+    parts.push(block.text);
+  }
   return parts.length ? parts.join("\n") : null;
 }
 
@@ -208,6 +219,24 @@ function missingSchemaFields(schema, payload) {
   return required.some((name) => !isObject(payload) || !has(payload, name));
 }
 
+function mcpConflict(raw) {
+  for (const key of ["isError", "is_error"]) {
+    if (has(raw, key) && typeof raw[key] !== "boolean") {
+      throw new InputError("SCHEMA_INVALID", "MCP isError must be a boolean");
+    }
+  }
+  // Legacy calls omit the result type. A new type needs explicit support.
+  let conflict = raw.isError === true || raw.is_error === true;
+  for (const key of ["resultType", "result_type"]) {
+    if (!has(raw, key)) continue;
+    if (typeof raw[key] !== "string") {
+      throw new InputError("SCHEMA_INVALID", "MCP resultType must be a string");
+    }
+    if (raw[key] !== "complete") conflict = true;
+  }
+  return conflict;
+}
+
 function mcpPayload(raw, metadata) {
   if (has(raw, "structuredContent") && has(raw, "structured_content")) {
     throw new InputError("SCHEMA_INVALID", "supply only one structured content field");
@@ -215,18 +244,14 @@ function mcpPayload(raw, metadata) {
   if (has(raw, "outputSchema") && has(raw, "output_schema")) {
     throw new InputError("SCHEMA_INVALID", "supply only one output schema");
   }
-  for (const key of ["isError", "is_error"]) {
-    if (has(raw, key) && typeof raw[key] !== "boolean") {
-      throw new InputError("SCHEMA_INVALID", "MCP isError must be a boolean");
-    }
-  }
   if (has(raw, "text") && typeof raw.text !== "string") {
     throw new InputError("SCHEMA_INVALID", "MCP text must be a string");
   }
-  if (raw.isError || raw.is_error) metadata.protocol_conflict = true;
+  if (mcpConflict(raw)) metadata.protocol_conflict = true;
+  const contentText = mcpContentText(raw.content);
   let payload = raw.structuredContent ?? raw.structured_content ?? null;
   if (payload === null) {
-    payload = raw.text ?? (Array.isArray(raw.content) ? mcpContentText(raw.content) : null);
+    payload = raw.text ?? contentText;
     if (!metadata.protocol_conflict && payload && /^[\[{]/u.test(stripLeft(payload))) {
       const [document, failed] = parseBody(payload);
       if (failed) throw new InputError("PARSE_FAILED", "invalid JSON in MCP text");

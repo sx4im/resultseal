@@ -270,6 +270,49 @@ def test_playground_mcp_text_matches_the_python_adapter() -> None:
 
 
 @requires_node
+def test_playground_cannot_seal_a_nonfinal_mcp_result() -> None:
+    mcp = {"source_ref": "s", "target_ref": "t"}
+    content = [{"type": "text", "text": '{"id": "42"}'}]
+    cases: list[tuple[Document, Document]] = [
+        ({**mcp, "resultType": "input_required", "requestState": "waiting"}, BOUNDARY_CONTRACT),
+        ({**mcp, "result_type": "task", "content": content}, BOUNDARY_CONTRACT),
+        (
+            {**mcp, "resultType": "complete", "result_type": "unknown", "structuredContent": 42},
+            BOUNDARY_CONTRACT,
+        ),
+        ({**mcp, "resultType": None, "content": content}, BOUNDARY_CONTRACT),
+        ({**mcp, "resultType": "complete", "content": content}, BOUNDARY_CONTRACT),
+    ]
+    results = _run_node(cases)["results"]
+    assert isinstance(results, list)
+    for result in results[:3]:
+        assert result["decision"] == "blocked" and result["reason_codes"] == ["PROTOCOL_CONFLICT"]
+    assert results[3]["error"] == "SCHEMA_INVALID"
+    assert results[4]["decision"] == "sealed"
+    _assert_parity(cases)
+
+
+@requires_node
+def test_playground_rejects_malformed_mcp_blocks_before_selecting_payload() -> None:
+    mcp = {"kind": "mcp", "source_ref": "s", "target_ref": "t"}
+    valid = {"type": "text", "text": '{"id":"42"}'}
+    invalid: list[object] = [
+        None, "text", {}, [None], ["text"], [{}], [{"type": 1}], [{"type": " "}],
+        [{"type": "text"}], [{"type": "text", "text": None}, valid],
+    ]
+    cases: list[tuple[Document, Document]] = [
+        ({**mcp, "content": content, **preferred}, BOUNDARY_CONTRACT)
+        for content in invalid
+        for preferred in ({}, {"text": "ok"}, {"structuredContent": {"id": "42"}})
+    ]
+    results = _run_node(cases)["results"]
+    assert isinstance(results, list)
+    for result, (raw, contract) in zip(results, cases, strict=True):
+        assert _js_verdict(result) == {"error": "SCHEMA_INVALID"}, raw
+        assert _js_verdict(result) == _python_verdict(raw, contract), raw
+
+
+@requires_node
 def test_playground_matches_literal_field_checks() -> None:
     contract = {
         **BOUNDARY_CONTRACT,

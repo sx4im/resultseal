@@ -594,3 +594,21 @@ offer `parse_json_body` for objects and arrays. Bound the document before
 decoding and each field after decoding. Preserve normal limits on strings
 in the envelope and the existing distinction between invalid input and a
 blocked decision.
+
+## D56 — 2026-12-21 — Respect unfinished MCP calls and validate hook events
+
+For MCP calls, accept an omitted result type for older servers. An
+explicit result type other than `complete` cannot support a claim. Block
+with `PROTOCOL_CONFLICT`, preserving the actual error flag. This covers
+[MCP requests for more input](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#input-required-tool-results)
+without starting a retry.
+
+Validate supplied content blocks before choosing the payload. Bound the
+number of SDK blocks and their combined text before joining. Preserve
+reported identity, time and version from SDK attributes. Use structured
+content once when the server also sends a serialized copy.
+
+The hook caps the complete host event at 1 MiB of UTF-8 to allow room
+for arguments and escaped content. Reject ambiguous routing before
+contract lookup, then reject duplicate keys for guarded tools. The hook
+never treats references supplied by a tool as independent verification.

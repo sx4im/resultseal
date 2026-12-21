@@ -3,8 +3,8 @@
 
 The hook reads the hook event JSON on stdin. A tool is guarded only when the
 project holds a contract named after it, for example
-``.resultseal/contracts/mcp__crm__get_customer.json``. Every other tool call
-passes through untouched. A guarded result that does not seal is answered
+``.resultseal/contracts/mcp__crm__get_customer.json``. Well-formed events
+for other tools pass through. A guarded result that does not seal is answered
 with ``{"decision": "block", "reason": ...}``, which both hosts show to the
 model in place of (Codex) or next to (Claude Code) the raw result.
 
@@ -31,17 +31,18 @@ if TYPE_CHECKING:
 
 CONTRACT_DIR = Path(".resultseal") / "contracts"
 CONTRACT_SUFFIXES = (".json", ".yaml", ".yml")
+# Leave room for escaped JSON, tool arguments and host metadata.
+MAX_EVENT_BYTES = 1024 * 1024
 MIN_MINOR = 5
 PACKAGE_REQUIREMENT = f"resultseal>=0.{MIN_MINOR},<1"
 
 
-def find_contract(event: dict[str, object]) -> Path | None:
-    tool_name = event.get("tool_name")
-    if not isinstance(tool_name, str) or not tool_name.startswith("mcp__"):
+def find_contract(tool_name: str, cwd: object) -> Path | None:
+    if not tool_name.startswith("mcp__"):
         return None
     if "/" in tool_name or "\\" in tool_name:
         return None
-    project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or cwd
     if not isinstance(project, str) or not project:
         return None
     for suffix in CONTRACT_SUFFIXES:
@@ -146,7 +147,7 @@ def _delegate(command: list[str], stdin_text: str, tool_name: str, contract_name
             command,
             input=stdin_text,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             env={**os.environ, "RESULTSEAL_HOOK_DELEGATED": "1"},
             check=False,
         )
@@ -174,20 +175,64 @@ def _delegate(command: list[str], stdin_text: str, tool_name: str, contract_name
     )
 
 
-def main(stdin_text: str) -> int:
+def _parse_event(text: str) -> tuple[dict[str, object], bool]:
+    """Preserve duplicate detection until we know which tool is guarded."""
+    duplicates: list[tuple[dict[str, object], str]] = []
+
+    def collect(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        fields: dict[str, object] = {}
+        for key, value in pairs:
+            if key in fields:
+                duplicates.append((fields, key))
+            fields[key] = value
+        return fields
+
+    def reject_constant(value: str) -> None:
+        raise ValueError(f"invalid JSON constant {value}")
+
+    event = json.loads(text, object_pairs_hook=collect, parse_constant=reject_constant)
+    if not isinstance(event, dict) or not isinstance(event.get("hook_event_name"), str):
+        raise ValueError("expected a hook event object")
+    # A repeated tool name could select an unguarded tool on the second occurrence.
+    routing = {"hook_event_name", "tool_name", "cwd"}
+    if any(owner is event and key in routing for owner, key in duplicates):
+        raise ValueError("ambiguous hook routing")
+    return event, bool(duplicates)
+
+
+def _reject_event(code: str, message: str) -> int:
+    block(f"ResultSeal could not read the hook event ({code}). {message}")
+    _emit_stderr_json(
+        _fallback_error_event(
+            tool_name="unknown", contract=None, error_code=code, message=message
+        )
+    )
+    return 0
+
+
+def main(raw: bytes) -> int:
+    if len(raw) > MAX_EVENT_BYTES:
+        return _reject_event("LIMIT_EXCEEDED", "The complete hook event exceeds 1 MiB.")
     try:
-        event = json.loads(stdin_text)
-    except ValueError:
+        stdin_text = raw.decode("utf-8")
+        event, has_duplicates = _parse_event(stdin_text)
+    except (ValueError, RecursionError):
+        return _reject_event("PARSE_FAILED", "Expected an unambiguous UTF-8 JSON event.")
+    if event.get("hook_event_name") != "PostToolUse":
         return 0
-    if not isinstance(event, dict) or event.get("hook_event_name") != "PostToolUse":
-        return 0
-    contract_path = find_contract(event)
+    tool_name = event.get("tool_name")
+    if not isinstance(tool_name, str) or not tool_name.strip():
+        return _reject_event("PARSE_FAILED", "Missing tool name in PostToolUse event.")
+    try:
+        contract_path = find_contract(tool_name, event.get("cwd"))
+    except (OSError, ValueError):
+        return _reject_event("HOOK_IO_ERROR", "Could not determine the tool's contract path.")
     if contract_path is None:
         return 0
-    tool_name = str(event["tool_name"])
 
     try:
         import resultseal
+        from resultseal.errors import ParseFailedError
         from resultseal.report import build_error_event, render_json
     except ImportError:
         command = None if os.environ.get("RESULTSEAL_HOOK_DELEGATED") else _runner()
@@ -231,6 +276,8 @@ def main(stdin_text: str) -> int:
         return 0
 
     try:
+        if has_duplicates:
+            raise ParseFailedError("duplicate key in guarded hook event")
         contract = load_hook_contract(contract_path, tool_name)
         call_id = event.get("tool_use_id")
         result = resultseal.check_mcp_result(
@@ -271,4 +318,4 @@ def main(stdin_text: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.stdin.read()))
+    sys.exit(main(sys.stdin.buffer.read(MAX_EVENT_BYTES + 1)))

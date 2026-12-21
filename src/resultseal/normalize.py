@@ -19,11 +19,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import TypeVar, cast
+from typing import Generic, TypeVar, cast
 
 from resultseal.canonical import content_hash
-from resultseal.errors import ParseFailedError, SchemaInvalidError
-from resultseal.limits import Limits
+from resultseal.errors import LimitExceededError, ParseFailedError, SchemaInvalidError
+from resultseal.limits import Limits, check_size
 from resultseal.models import JsonScalar, JsonValue, ObservationEnvelope, TransportState, TruthState
 from resultseal.rules import ReferenceClock, format_clock
 from resultseal.safeio import load_json, load_yaml, parse_json_body
@@ -44,12 +44,12 @@ ENVELOPE_KEYS = frozenset(
         "metadata",
     }
 )
-_MCP_KEYS = ("structuredContent", "isError", "outputSchema")
+_MCP_KEYS = ("structuredContent", "isError", "outputSchema", "resultType")
 _MCP_CONTENT_KEYS = ENVELOPE_KEYS | {
     "content",
     "text",
     "_meta",
-    "resultType",
+    "result_type",
     "structured_content",
     "is_error",
     "output_schema",
@@ -186,9 +186,29 @@ def _normalize_yaml(
     return Normalization(envelope, payload)
 
 
+@dataclass(frozen=True)
+class _MCPFields(Generic[_Value]):
+    structured: _Value | None
+    text: str | None
+    output_schema: object
+    is_error: bool
+    result_type: str | None
+
+    @property
+    def protocol_conflict(self) -> bool:
+        return self.is_error or self.result_type not in (None, "complete")
+
+    def payload(self) -> _Value | JsonValue:
+        if self.structured is not None:
+            return self.structured
+        if self.protocol_conflict or self.text is None:
+            return self.text
+        return parse_mcp_text(self.text)
+
+
 def mcp_fields(
-    raw: _AdapterInput[_Value], *, default_schema: object
-) -> tuple[_Value | None, bool, object]:
+    raw: _AdapterInput[_Value], *, default_schema: object, sdk_blocks: bool = False
+) -> _MCPFields[_Value]:
     """Resolve SDK aliases without letting one field mask another."""
     if "structuredContent" in raw and "structured_content" in raw:
         raise SchemaInvalidError("supply only one of structuredContent and structured_content")
@@ -197,28 +217,77 @@ def mcp_fields(
     flags = raw.get("isError", False), raw.get("is_error", False)
     if not all(isinstance(flag, bool) for flag in flags):
         raise SchemaInvalidError("MCP isError must be a boolean")
-    if "text" in raw and not isinstance(raw["text"], str):
-        raise SchemaInvalidError("MCP text must be a string")
-    structured = raw.get("structuredContent", raw.get("structured_content"))
-    schema = raw.get("outputSchema", raw.get("output_schema", default_schema))
-    return structured, any(flags), schema
+    return _MCPFields(
+        structured=raw.get("structuredContent", raw.get("structured_content")),
+        text=_mcp_text(raw, sdk_blocks=sdk_blocks),
+        output_schema=raw.get("outputSchema", raw.get("output_schema", default_schema)),
+        is_error=any(flags),
+        result_type=_mcp_result_type(raw),
+    )
 
 
-def mcp_text(raw: _AdapterInput[object]) -> str | None:
-    """Prefer flat text, otherwise join the text blocks of a CallToolResult."""
-    if "text" in raw:
-        text = raw["text"]
-        return text if isinstance(text, str) else None
-    content = raw.get("content")
-    if not isinstance(content, list):
-        return None
+def _mcp_result_type(raw: _AdapterInput[object]) -> str | None:
+    """Either spelling can indicate an unfinished call. A legacy result may omit both."""
+    result_type = None
+    for key in ("resultType", "result_type"):
+        if key not in raw:
+            continue
+        value = raw[key]
+        if not isinstance(value, str):
+            raise SchemaInvalidError("MCP resultType must be a string")
+        if result_type in (None, "complete"):
+            result_type = value
+    return result_type
+
+
+def _mcp_text(raw: _AdapterInput[object], *, sdk_blocks: bool) -> str | None:
+    """Validate every supplied block even when structured data or flat text wins."""
+    content = raw.get("content", [])
+    if not isinstance(content, list) and not (sdk_blocks and isinstance(content, tuple)):
+        raise SchemaInvalidError("MCP content must be an array of blocks")
+    limits = Limits()
+    if sdk_blocks and len(content) > limits.max_nodes:
+        raise LimitExceededError(f"MCP content exceeds {limits.max_nodes} blocks")
     parts: list[str] = []
     for block in content:
-        if isinstance(block, dict) and block.get("type") == "text":
-            block_text = block.get("text")
-            if isinstance(block_text, str):
-                parts.append(block_text)
+        text = _mcp_block_text(block, sdk_blocks=sdk_blocks)
+        if text is not None:
+            parts.append(text)
+    if sdk_blocks and parts:
+        _check_sdk_text_size(parts, limits)
+    if "text" in raw:
+        flat = raw["text"]
+        if not isinstance(flat, str):
+            raise SchemaInvalidError("MCP text must be a string")
+        return flat
     return "\n".join(parts) if parts else None
+
+
+def _mcp_block_text(block: object, *, sdk_blocks: bool) -> str | None:
+    if isinstance(block, Mapping):
+        kind, text = block.get("type"), block.get("text")
+    elif sdk_blocks:
+        kind, text = getattr(block, "type", None), getattr(block, "text", None)
+    else:
+        raise SchemaInvalidError("MCP content blocks must be objects")
+    if not isinstance(kind, str) or not kind.strip():
+        raise SchemaInvalidError("MCP content block type must be a nonblank string")
+    if kind != "text":
+        return None
+    if not isinstance(text, str):
+        raise SchemaInvalidError("MCP text content blocks require a string text field")
+    return text
+
+
+def _check_sdk_text_size(parts: list[str], limits: Limits) -> None:
+    """SDK results bypass the bounded file reader. Check before encoding and joining."""
+    separators = len(parts) - 1
+    check_size(separators + sum(map(len, parts)), limits)
+    try:
+        size = sum(len(part.encode("utf-8")) for part in parts)
+    except UnicodeEncodeError as exc:
+        raise SchemaInvalidError("MCP text must be valid UTF-8") from exc
+    check_size(separators + size, limits)
 
 
 def parse_mcp_text(text: str) -> JsonValue:
@@ -231,14 +300,12 @@ def parse_mcp_text(text: str) -> JsonValue:
 def _normalize_mcp(
     raw: Mapping[str, JsonValue], clock: ReferenceClock
 ) -> Normalization:
-    payload, is_error, schema = mcp_fields(raw, default_schema={})
-    if payload is None:
-        text = mcp_text(raw)
-        payload = text if is_error or text is None else parse_mcp_text(text)
+    fields = mcp_fields(raw, default_schema={})
+    payload = fields.payload()
     metadata_extra: dict[str, JsonScalar] = {}
-    if is_error:
+    if fields.protocol_conflict:
         metadata_extra["protocol_conflict"] = True
-    missing = missing_schema_fields(schema, payload)
+    missing = missing_schema_fields(fields.output_schema, payload)
     if missing:
         metadata_extra["missing_schema_fields"] = ",".join(missing)
     envelope = _envelope(

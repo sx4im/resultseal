@@ -172,6 +172,12 @@ def test_mcp_json_text_respects_output_schema() -> None:
         {"isError": "true"},
         {"is_error": 1},
         {"isError": None},
+        {"resultType": None},
+        {"result_type": False},
+        {"content": None},
+        {"content": "invalid"},
+        {"content": [{"text": "missing type"}]},
+        {"content": [{"type": "text", "text": False}]},
         {"outputSchema": None},
         {"output_schema": {"required": "email"}},
         {"outputSchema": {}, "output_schema": {"required": ["email"]}},
@@ -208,6 +214,41 @@ def test_mcp_content_block_dicts_and_objects() -> None:
         "customer_id": "42",
         "name": "Ada",
     }
+
+
+def test_mcp_sdk_block_tuples_are_validated_even_with_a_structured_result() -> None:
+    record = {"customer_id": "42", "name": "Ada"}
+    blocks = (SimpleNamespace(type="image"), SimpleNamespace(type="text", text=json.dumps(record)))
+    assert seal_mcp_result(SimpleNamespace(content=blocks), CUSTOMER_CONTRACT, now=NOW) == record
+    response = SimpleNamespace(
+        structuredContent=record, content=(*blocks, SimpleNamespace(type="text"))
+    )
+    with pytest.raises(SchemaInvalidError, match="content"):
+        check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW)
+
+
+def test_mcp_sdk_block_count_is_bounded_even_for_images() -> None:
+    images = [SimpleNamespace(type="image")] * Limits().max_nodes
+    assert check_mcp_result(images, CUSTOMER_CONTRACT, now=NOW).truth_state is TruthState.EMPTY
+    with pytest.raises(LimitExceededError):
+        check_mcp_result([*images, images[0]], CUSTOMER_CONTRACT, now=NOW)
+
+
+def test_mcp_sdk_join_counts_utf8_bytes_and_newlines() -> None:
+    # The two-byte characters leave exactly enough room for a newline and one ASCII byte.
+    prefix = "é" * (Limits().max_file_bytes // 2 - 1)
+    blocks = [SimpleNamespace(type="text", text=prefix), SimpleNamespace(type="text", text="x")]
+
+    def adapt() -> dict[str, object]:
+        return mcp_adapter_input(blocks, source_ref="mcp://crm-server", target_ref="customer:42")
+
+    assert adapt()["text"] == prefix + "\nx"
+    blocks[1].text = "é"
+    with pytest.raises(LimitExceededError):
+        adapt()
+    blocks[1].text = "\ud800"
+    with pytest.raises(SchemaInvalidError, match="UTF-8"):
+        adapt()
 
 
 def test_mcp_sdk_like_objects_camel_and_snake_case() -> None:
@@ -251,6 +292,28 @@ def test_mcp_is_error_true_blocks_even_with_complete_structured_content() -> Non
         seal_mcp_result(raw, CUSTOMER_CONTRACT, now=NOW)
     assert info.value.reason_codes == ("PROTOCOL_CONFLICT",)
     assert info.value.result.truth_state is TruthState.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"resultType": "input_required", "text": '{"customer_id":"42","name":"Ada"}'},
+        {"resultType": "complete", "result_type": "input_required", "text": "{broken"},
+        SimpleNamespace(result_type="input_required", request_state="pending"),
+        SimpleNamespace(
+            resultType="input_required",
+            structuredContent={"customer_id": "42", "name": "Ada"},
+            isError=False,
+        ),
+    ],
+)
+def test_mcp_helpers_preserve_input_required_without_fabricating_an_error(response: object) -> None:
+    adapted = mcp_adapter_input(response, source_ref="mcp://crm-server", target_ref="customer:42")
+    assert adapted["resultType"] == "input_required"
+    assert adapted["isError"] is False
+    checked = check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW)
+    assert checked.truth_state is TruthState.UNKNOWN
+    assert checked.reason_codes == ("PROTOCOL_CONFLICT",)
 
 
 def test_mcp_plain_and_json_strings() -> None:
@@ -316,11 +379,14 @@ def test_mcp_large_valid_json_text_seals_while_oversized_string_rejects() -> Non
     encoded = json.dumps(record)
     assert len(encoded) > 16_384
 
-    # Parsed into a structured JSON document, so bounded per field rather than as one string.
-    payload = seal_mcp_result(
-        [{"type": "text", "text": encoded}], CUSTOMER_CONTRACT, now=NOW
-    )
-    assert payload == record
+    blocks = [{"type": "text", "text": encoded}]
+    assert seal_mcp_result(blocks, CUSTOMER_CONTRACT, now=NOW) == record
+    # MCP servers can also send a serialized copy beside the structured payload.
+    both = {"structuredContent": record, "content": blocks, "resultType": "complete"}
+    assert seal_mcp_result(both, CUSTOMER_CONTRACT, now=NOW) == record
+    with pytest.raises(LimitExceededError):
+        invalid = {**record, "name": "x" * 20_000}
+        check_mcp_result({**both, "structuredContent": invalid}, CUSTOMER_CONTRACT, now=NOW)
 
     # A single string exceeding max_string_chars is still rejected by walk_bounds.
     oversized_plain = "x" * 20_000
@@ -331,7 +397,7 @@ def test_mcp_large_valid_json_text_seals_while_oversized_string_rejects() -> Non
     tight = Limits(max_nodes=10)
     with pytest.raises(LimitExceededError):
         check_mcp_result(
-            [{"type": "text", "text": encoded}],
+            blocks,
             CUSTOMER_CONTRACT,
             now=NOW,
             limits=tight,
@@ -352,13 +418,15 @@ def test_mcp_explicit_identity_mismatch_and_contract_sources() -> None:
     assert checked.reason_codes == ("SOURCE_MISMATCH", "TARGET_MISMATCH")
 
 
-def test_mcp_result_metadata_is_not_replaced_by_contract_or_clock_defaults() -> None:
-    response = {
+@pytest.mark.parametrize("sdk", [False, True])
+def test_mcp_result_metadata_is_not_replaced_by_contract_or_clock_defaults(sdk: bool) -> None:
+    fields = {
         "text": '{"customer_id":"42","name":"Ada"}',
         "source_ref": "mcp://other",
         "target_ref": "customer:99",
         "source_version": "v4",
     }
+    response = SimpleNamespace(**fields) if sdk else fields
     checked = check_mcp_result(response, CUSTOMER_CONTRACT, now=NOW)
     assert checked.reason_codes == ("SOURCE_MISMATCH", "TARGET_MISMATCH")
     assert checked.envelope.source_version == "v4"
@@ -367,13 +435,30 @@ def test_mcp_result_metadata_is_not_replaced_by_contract_or_clock_defaults() -> 
 
     @seal_tool(FRESH_CONTRACT, kind="mcp", now=NOW)
     def cached() -> object:
-        return {
+        stale = {
             "structuredContent": {"customer_id": "42", "name": "Ada"},
             "observed_at": "2026-08-21T10:00:00Z",
         }
+        return SimpleNamespace(**stale) if sdk else stale
 
     with pytest.raises(BlockedObservation, match="STALE_OBSERVATION"):
         cached()
+
+
+def test_mcp_sdk_only_defaults_unset_metadata() -> None:
+    response = SimpleNamespace(
+        structuredContent={"customer_id": "42", "name": "Ada"},
+        source_ref=None,
+        target_ref=None,
+        observed_at=None,
+        source_version=None,
+    )
+    assert check_mcp_result(response, FRESH_CONTRACT, now=NOW).sealed
+    with pytest.raises(SchemaInvalidError):
+        check_mcp_result(vars(response), FRESH_CONTRACT, now=NOW)
+    response.observed_at = 0
+    with pytest.raises(SchemaInvalidError, match="observed_at"):
+        check_mcp_result(response, FRESH_CONTRACT, now=NOW)
 
 
 def test_mcp_payload_fields_are_not_envelope_metadata() -> None:

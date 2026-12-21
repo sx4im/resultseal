@@ -70,8 +70,35 @@ def test_error_in_either_spelling_overrides_success_text() -> None:
 @pytest.mark.parametrize(
     "fields",
     [
+        {"resultType": "input_required", "isError": False},
+        {"result_type": "future"},
+        {"resultType": "", "result_type": "complete"},
+        {"resultType": "complete", "result_type": "input_required"},
+        {"resultType": "input_required", "structuredContent": None, "text": "{broken"},
+    ],
+)
+def test_only_complete_mcp_results_can_seal(fields: dict[str, JsonValue]) -> None:
+    checked = resultseal.check(mcp(**fields), TEXT_CONTRACT, now=CLOCK.now)
+    assert checked.truth_state is TruthState.UNKNOWN
+    assert checked.reason_codes == ("PROTOCOL_CONFLICT",)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
         {"is_error": 0},
+        {"resultType": None},
+        {"resultType": "input_required", "result_type": False},
         {"text": None},
+        {"content": None},
+        {"content": "Ada"},
+        {"content": {"type": "text", "text": "Ada"}},
+        {"content": [None]},
+        {"content": [{"text": "Ada"}]},
+        {"content": [{"type": False}]},
+        {"content": [{"type": " \n"}]},
+        {"content": [{"type": "text"}]},
+        {"content": [{"type": "text", "text": 1}]},
         {"structured_content": {"customer_id": "99"}},
         {"outputSchema": {}, "output_schema": {"required": ["email"]}},
     ],
@@ -159,6 +186,9 @@ def test_json_array_cannot_satisfy_top_level_object_fields() -> None:
 def test_content_detection_preserves_other_adapters_and_domain_data() -> None:
     blocks: list[JsonValue] = [{"type": "text", "text": "Ada"}]
     assert infer_kind({"content": blocks}) == "mcp"
+    assert infer_kind({"content": blocks, "result_type": "complete"}) == "mcp"
+    assert infer_kind({"resultType": "input_required", "requestState": "pending"}) == "mcp"
+    assert infer_kind({"result_type": "domain value"}) == "json"
     assert infer_kind({"content": blocks, "status_code": 500}) == "http_json"
     assert infer_kind({"content": blocks, "exit_code": 1}) == "stdio"
     assert infer_kind({"content": blocks, "body": []}) == "json"
@@ -176,6 +206,12 @@ def test_content_array_joins_text_blocks_and_skips_images() -> None:
         ]
     )
     assert normalize(raw, CLOCK).payload == "Ada\nLovelace"
+
+
+def test_partial_content_cannot_seal_using_only_the_valid_blocks() -> None:
+    raw = content_result([{"type": "text", "text": "Ada"}, {"type": "text", "text": None}])
+    with pytest.raises(SchemaInvalidError, match="content"):
+        resultseal.check(raw, TEXT_CONTRACT, now=CLOCK.now)
 
 
 def test_content_array_with_text_seals_through_check() -> None:

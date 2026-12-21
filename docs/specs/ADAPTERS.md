@@ -3,7 +3,7 @@
 Use `resultseal.check(raw, contract)` with a mapping that describes the tool
 response. Include `source_ref` and `target_ref` from the actual call. Prefer
 an explicit `kind`. Without one, ResultSeal checks for MCP fields
-(`structuredContent`, `isError`, `outputSchema` or a result containing only
+(`structuredContent`, `isError`, `outputSchema`, `resultType` or a result containing only
 typed content blocks and recognized metadata), then command fields
 (`exit_code`, `stdout` or `stderr`), then `status_code`, and defaults to JSON.
 
@@ -80,13 +80,26 @@ A supplied `isError` or `is_error` must be boolean. A true flag blocks
 promotion even when the payload resembles a success. Use only one spelling
 of each structured content or output schema field.
 
+The [MCP result type](https://modelcontextprotocol.io/specification/2026-07-28/schema#calltoolresult)
+must be a string when present. An omitted type defaults to `"complete"`
+for older servers. If either `resultType` or `result_type` holds a string
+other than `"complete"`, ResultSeal blocks with `PROTOCOL_CONFLICT` and
+truth state `unknown`. For example,
+[`"input_required"`](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#input-required-tool-results)
+means the tool call still needs input before it can finish.
+
+If supplied, `content` must be an array of blocks. Each block needs a
+nonblank string `type`. A `text` block also needs a string `text` field.
+These checks apply even when structured data or flat text takes precedence.
+Use the top-level `text` field for a single string.
+
 The adapter prefers non-null `structuredContent`. Otherwise it uses `text`
 if present, or joins text blocks from `content` with newlines. Image, audio
 and resource blocks contribute no text. For a successful result, a leading
 `{` or `[` after whitespace signals a serialized JSON object or array.
 The CLI, Python helpers and playground decode it before checking fields.
 Malformed JSON and duplicate keys raise `PARSE_FAILED`. Other text remains
-a string. The adapter skips decoding error messages.
+a string. The adapter skips decoding text for failed or unfinished calls.
 
 An optional `outputSchema` must be an object. Its `required` array lists
 top-level keys to check on the selected payload. ResultSeal checks only
@@ -94,11 +107,21 @@ this subset of the [MCP output schema](https://modelcontextprotocol.io/specifica
 Use a schema validator for nested constraints and types.
 
 The Python helpers `check_mcp_result` and `seal_mcp_result` also handle
-SDK-like results and sequences of blocks. They preserve source,
-target, timestamp and version supplied in a mapping. Explicit source or
-target arguments that contradict the mapping raise an error. Missing
-references default to contract labels, so pass actual identifiers when
-identity matters.
+SDK-like results and lists or tuples of blocks. They preserve `source_ref`,
+`target_ref`, `observed_at` and `source_version` from a mapping or SDK object.
+An SDK attribute set to `None` counts as absent. Explicit nulls in mappings
+go through normal validation. Source or target arguments that contradict
+the result raise an error. Missing references default to contract labels,
+so pass actual identifiers when identity matters.
+Some SDKs coerce values or discard extra fields. Check the original mapping
+when exact wire types or response metadata matter.
+
+Before joining text, the Python helpers accept up to 4,096 blocks and
+131,072 UTF-8 bytes of block text, including the inserted newlines.
+They reject oversized results without truncating them.
+When a server also provides structured content, the helpers validate the
+blocks and pass only the selected payload to the rules. A serialized copy
+of a large structured result does not count as an extra payload field.
 
 For a write, pass `evidence_refs` as a keyword argument to
 `check_mcp_result`, `seal_mcp_result` or `mcp_adapter_input` only after

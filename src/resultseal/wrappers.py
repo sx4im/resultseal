@@ -13,13 +13,14 @@ from resultseal.api import BlockedObservation, CheckResult, check, load_contract
 from resultseal.errors import InvalidArgumentError, SchemaInvalidError
 from resultseal.limits import Limits
 from resultseal.models import Contract
-from resultseal.normalize import http_target, mcp_fields, parse_mcp_text
+from resultseal.normalize import http_target, mcp_fields
 
 ContractSource: TypeAlias = Contract | str | Path | Mapping[str, object]
 WrapperKind: TypeAlias = Literal["json", "mcp", "http_json", "stdio"]
 NowProvider: TypeAlias = datetime | Callable[[], datetime]
 
 _WRAPPER_KINDS = frozenset({"json", "mcp", "http_json", "stdio"})
+_MCP_METADATA = ("source_ref", "target_ref", "observed_at", "source_version")
 _MISSING = object()
 
 _P = ParamSpec("_P")
@@ -46,7 +47,7 @@ def mcp_adapter_input(
 ) -> dict[str, object]:
     """Translate an MCP tool result into a ResultSeal adapter input mapping.
 
-    Accepts MCP dicts (``structuredContent``, ``isError``, ``outputSchema``,
+    Accepts MCP dicts (``structuredContent``, ``isError``, ``outputSchema``, ``resultType``,
     ``content``, ``text``), MCP SDK-like objects (duck-typed via ``getattr``
     for camelCase and snake_case attributes), content-block sequences
     (``[{"type": "text", "text": "..."}]`` or objects with ``.type`` /
@@ -54,10 +55,9 @@ def mcp_adapter_input(
 
     Only the caller can supply verified evidence references. A tool result
     can carry its own source, target, timestamp and version.
-    The supplied references fill in missing values. Flat text takes precedence
-    over content blocks. Text starting with ``{`` or ``[`` must be valid bounded
-    JSON. If an output schema is present the parsed document becomes structured
-    content so the MCP adapter still checks its required fields.
+    The supplied references fill in missing values. Prefer structured content,
+    then flat text, then content blocks. In a successful text response, a leading
+    ``{`` or ``[`` requires valid bounded JSON.
     """
     identity: dict[str, object] = {
         "source_ref": source_ref,
@@ -68,27 +68,28 @@ def mcp_adapter_input(
         identity["tool_call_id"] = tool_call_id
     if evidence_refs is not None:
         identity["evidence_refs"] = evidence_refs
-    if isinstance(result, Mapping):
-        for key in ("source_ref", "target_ref", "observed_at", "source_version"):
-            if key in result:
-                identity[key] = result[key]
+    raw = _mcp_mapping(result)
+    for key in _MCP_METADATA:
+        if key in raw:
+            identity[key] = raw[key]
 
-    structured, is_error, output_schema, text = _extract_mcp_fields(result)
-    if not is_error and structured is None:
-        document = parse_mcp_text(text)
-        if isinstance(document, (dict, list)):
-            if output_schema is _MISSING:
-                return {"kind": "json", **identity, "body": document}
-            structured = document
-            text = ""
+    fields = mcp_fields(raw, default_schema=_MISSING, sdk_blocks=True)
+    payload = fields.payload()
+    decoded = fields.structured is None and isinstance(payload, (dict, list))
+    if decoded and fields.output_schema is _MISSING and fields.result_type is None:
+        return {"kind": "json", **identity, "body": payload}
 
-    mcp: dict[str, object] = {"kind": "mcp", **identity, "isError": is_error}
-    if structured is not None:
-        mcp["structuredContent"] = structured
-    if output_schema is not _MISSING:
-        mcp["outputSchema"] = output_schema
-    if text or structured is None:
-        mcp["text"] = text
+    mcp: dict[str, object] = {"kind": "mcp", **identity, "isError": fields.is_error}
+    if fields.result_type is not None:
+        mcp["resultType"] = fields.result_type
+    # A server can include a large text copy of a structured result. Keep only
+    # the selected payload so that field limits apply to the document once.
+    if fields.structured is not None or decoded:
+        mcp["structuredContent"] = payload
+    else:
+        mcp["text"] = fields.text or ""
+    if fields.output_schema is not _MISSING:
+        mcp["outputSchema"] = fields.output_schema
     return mcp
 
 
@@ -272,41 +273,19 @@ def _build_adapter_input(
     return raw
 
 
-def _extract_mcp_fields(result: object) -> tuple[object, bool, object, str]:
+def _mcp_mapping(result: object) -> Mapping[str, object]:
     if isinstance(result, str):
-        return None, False, _MISSING, result
+        return {"text": result}
     if isinstance(result, (list, tuple)):
-        return None, False, _MISSING, _extract_text(result)
-
+        return {"content": result}
     if isinstance(result, Mapping):
-        fields = result
-    else:
-        # SDKs use None for optional attributes. Explicit JSON nulls in
-        # mappings must survive until the corresponding field is validated.
-        names = (
-            "structuredContent", "structured_content", "isError", "is_error",
-            "outputSchema", "output_schema", "text", "content",
-        )
-        fields = {key: value for key in names if (value := getattr(result, key, None)) is not None}
+        return result
 
-    structured, is_error, schema = mcp_fields(fields, default_schema=_MISSING)
-    text = fields.get("text")
-    if not isinstance(text, str):
-        text = _extract_text(fields.get("content"))
-    return structured, is_error, schema, text
-
-
-def _extract_text(blocks: object) -> str:
-    if isinstance(blocks, str):
-        return blocks
-    if not isinstance(blocks, (list, tuple)):
-        return ""
-    parts: list[str] = []
-    for block in blocks:
-        if isinstance(block, Mapping):
-            kind, text = block.get("type"), block.get("text")
-        else:
-            kind, text = getattr(block, "type", None), getattr(block, "text", None)
-        if kind == "text" and isinstance(text, str):
-            parts.append(text)
-    return "\n".join(parts)
+    # SDKs use None for unset attributes. Explicit JSON nulls in mappings
+    # must survive until the corresponding field is validated.
+    names = (
+        "structuredContent", "structured_content", "isError", "is_error",
+        "outputSchema", "output_schema", "resultType", "result_type",
+        "text", "content", *_MCP_METADATA,
+    )
+    return {key: value for key in names if (value := getattr(result, key, None)) is not None}

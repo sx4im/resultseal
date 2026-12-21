@@ -26,9 +26,7 @@ from resultseal.normalize import (
     http_target,
     looks_like_mcp,
     mcp_fields,
-    mcp_text,
     missing_schema_fields,
-    parse_mcp_text,
 )
 from resultseal.rules import unusable_payload
 from resultseal.safeio import load_json, load_yaml, resolve_under_root
@@ -372,14 +370,14 @@ def _looks_like_json_adapter(sample: Mapping[object, object]) -> bool:
 
 
 def _extract_mcp(raw: Mapping[object, object]) -> _ExtractedSample:
-    payload, is_error, schema = mcp_fields(raw, default_schema={})
-    if is_error:
+    fields = mcp_fields(raw, default_schema={})
+    if fields.protocol_conflict:
         raise SchemaInvalidError(
-            "errored MCP sample cannot be used to infer a contract", detail="isError is true"
+            "MCP sample cannot be used to infer a contract",
+            detail="isError is true" if fields.is_error else "resultType must be complete",
         )
-    if payload is None:
-        payload = parse_mcp_text(mcp_text(raw) or "")
-    if missing_schema_fields(schema, payload):
+    payload = fields.payload()
+    if missing_schema_fields(fields.output_schema, payload):
         raise SchemaInvalidError("MCP sample is missing required output fields")
     if unusable_payload(payload):
         raise SchemaInvalidError("empty MCP sample payload cannot be used to infer a contract")
