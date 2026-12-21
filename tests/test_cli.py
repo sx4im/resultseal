@@ -301,6 +301,8 @@ def test_check_markdown_redacts_identity_and_evidence(capsys: pytest.CaptureFixt
 
 @pytest.mark.parametrize("now", [
     "0001-01-01T00:00:00+01:00",
+    "2026-08-21T24:00:00.000000Z",
+    "20260821T2400",
     "2026-08-21T15:07:00+02:67",
     "2026-08-21T12:00:00.0000009Z",
     "2026-08-21T12:00:00+00:00:00.5",

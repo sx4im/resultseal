@@ -88,9 +88,13 @@ clock and cannot reveal the age of a cache entry. Pin `now` in Python or
 `--now` in the CLI for reproducible checks.
 
 Use a calendar date and time with `Z` or a numeric UTC offset, for example
-`2026-08-21T15:07:00.123456+03:07`. Offsets may include whole seconds.
-Age checks reject malformed offsets, fractional offsets and any nonzero
-digits beyond microsecond precision. Extra trailing zeros are safe.
+`2026-08-21T15:07:00.123456+03:07`. Use hours `00` through `23`. For
+midnight at the end of August 21, write `2026-08-22T00:00:00Z` in UTC.
+Age checks block `24:00` with `SCHEMA_INVALID`.
+
+Offsets may include whole seconds. Age checks reject malformed offsets,
+fractional offsets and any nonzero digits beyond microsecond precision.
+Extra trailing zeros are safe.
 Quote timestamps in YAML to preserve the original text for validation.
 
 ## Absence and effects

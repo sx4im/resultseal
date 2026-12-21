@@ -70,8 +70,11 @@ default `check` prints a JSON record. Markdown includes the input identity,
 normalized state, claim, decision, reasons, evidence and reference time.
 
 Both `check` and `replay` accept `--now 2026-01-01T12:00:00Z` to fix the
-reference clock. Otherwise they use the current UTC time. Repeat
-`--redact FIELD` to replace named record fields before fingerprinting.
+reference clock. Use hours `00` through `23`. A `--now` value containing
+hour `24` returns `INVALID_ARGUMENT` (exit 2). If you omit `--now`, the CLI
+uses the current UTC time.
+
+Repeat `--redact FIELD` to replace named record fields before fingerprinting.
 See [report formats and redaction limits](REPORT_FORMAT.md).
 
 ## Replay fixtures

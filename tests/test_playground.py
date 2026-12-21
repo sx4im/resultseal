@@ -365,6 +365,9 @@ def test_playground_matches_clock_precision_and_offsets() -> None:
         "20260821T150701+030701",
         "2026-08-21T12:00:00+24:00",
         "2026-08-21T12:00:00+00:60",
+        "2026-08-20T24:00:00-12:00",
+        "2026-08-21T00:00:00-12:00",
+        "20260820T240000-1200",
     ]
     _assert_parity([({**raw, "observed_at": stamp}, contract) for stamp in stamps])
 

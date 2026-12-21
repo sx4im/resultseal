@@ -669,3 +669,13 @@ the plugin helper to support unfinished MCP calls and the new checks.
 Version the playground assets alongside the package to keep cached clients
 consistent. Match the exact version in a nonempty changelog section before
 publishing artifacts.
+
+## D63 — 2026-12-21 — Use the same midnight on every supported Python version
+
+Reject an hour of 24 before parsing an observation or CLI reference time.
+Python 3.14 can normalize that spelling to the next day, which made the
+same input eligible for a seal on only one supported interpreter. Keep
+the shared hour range 00 through 23. Represent the start of the next
+day as midnight on its own date. The playground already enforces this
+range. The observation blocks with `SCHEMA_INVALID` and a bad `--now`
+argument exits 2.
