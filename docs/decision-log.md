@@ -659,3 +659,13 @@ defaults to a legacy code page. Leave redirected Python streams alone.
 The plugin passes the original host bytes to its delegate and checks both
 returned streams before forwarding either. An invalid encoding produces one
 block with a diagnostic. The host still needs a working `python3` launcher.
+
+## D62 — 2026-12-21 — Package ResultSeal 0.6.0 with an explicit migration path
+
+Keep the v1 schema and the existing exit codes. Use a minor release for
+the two optional field checks, the JSON body helper and the stricter
+evidence requirement. Document migration in the release notes. Require
+the plugin helper to support unfinished MCP calls and the new checks.
+Version the playground assets alongside the package to keep cached clients
+consistent. Match the exact version in a nonempty changelog section before
+publishing artifacts.

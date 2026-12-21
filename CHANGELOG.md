@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.6.0] — 2026-12-21
+
+Compare two cached [shipping responses](https://sx4im.github.io/resultseal/?preset=stale_revision).
+Both identify the right order and say it shipped. Revision 9 is too old.
+[Revision 12](https://sx4im.github.io/resultseal/?preset=fresh_revision)
+satisfies the same contract.
+
+### Upgrading from 0.5.1
+
+Install with `python -m pip install --upgrade "resultseal==0.6.0"` and
+update the Claude Code or Codex plugin together with the package. The new
+hook requires `resultseal>=0.6,<1`. Replay your contracts before rollout.
+
+- **Writes and completion now require evidence.** For `effect_observed` and
+  `task_complete`, remove an explicit `effect_evidence_required: false`
+  or set it to `true`. An explicit false is invalid (exit 2). Missing
+  verified references block with `UNVERIFIED_EFFECT` (exit 1). Pass
+  `evidence_refs` on the observation or as a keyword to the MCP helper
+  after independently checking the outcome. See the [migration guide](https://github.com/sx4im/resultseal/blob/v0.6.0/docs/specs/CONFIG_CONTRACT.md#upgrading-existing-v1-contracts).
+- Successful MCP text containing a JSON object or array is decoded
+  consistently by `init`, `check`, Python helpers and the playground.
+  Structured content takes priority. Malformed object or array text and
+  duplicate keys are rejected. Content hashes and derived IDs can change.
+  For serialized command output, specify `output_format: json` when
+  inferring and checking a contract.
+- Contract schema v1, CLI exit codes, Python 3.11+ and the single runtime
+  dependency, PyYAML, remain in place. Install 0.6 or later before using
+  the new fields.
+
+### Added
+
+- `non_empty_fields` rejects null, blank text and empty collections with
+  `EMPTY_REQUIRED_FIELD`. Zero and false count as populated. Existing
+  `required_fields` still checks presence. [Discussion #45](https://github.com/sx4im/resultseal/discussions/45)
+- `required_values` compares top-level fields to exact strings or booleans.
+  Use it to [block a partial page](https://sx4im.github.io/resultseal/?preset=orders_first_page)
+  or [check a terminal job status](https://sx4im.github.io/resultseal/?preset=task_running).
+  A mismatch returns `REQUIRED_VALUE_MISMATCH`. The caller still needs
+  to collect earlier pages. [Discussion #43](https://github.com/sx4im/resultseal/discussions/43)
+- [`resultseal.parse_json_body`](https://github.com/sx4im/resultseal/blob/v0.6.0/docs/specs/ADAPTERS.md#large-json-bodies-in-python)
+  parses larger JSON objects and arrays under document and per-field
+  limits. Direct strings keep their previous limit. [Discussion #44](https://github.com/sx4im/resultseal/discussions/44)
+- Five more replay cases cover stale and fresh revisions, a paginated
+  response, a running job and JSON in an MCP text block. The playground
+  displays the verdict above the editors and supports keyboard evaluation.
+
+### Fixed
+
+- HTTP decorators compare the resolved target with the explicit target.
+  All eight framework examples check the returned customer ID and name.
+- MCP calls requesting more input or reporting another unfinished result
+  block with `PROTOCOL_CONFLICT`. SDK responses retain observed identity
+  and freshness. Ambiguous content and malformed blocks are rejected.
+- Age checks reject invalid offsets and precision that would change the
+  observed instant. YAML dates in accepted payloads become ISO strings.
+- The CLI and plugin preserve UTF-8 output on legacy pipes. The plugin
+  bounds host events to 1 MiB and rejects ambiguous routing and duplicate
+  keys in guarded results.
+
 ## [0.5.1] — 2026-12-19
 
 This patch adds two runnable examples and checks that the package, plugins

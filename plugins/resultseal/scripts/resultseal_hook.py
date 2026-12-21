@@ -34,7 +34,7 @@ CONTRACT_DIR = Path(".resultseal") / "contracts"
 CONTRACT_SUFFIXES = (".json", ".yaml", ".yml")
 # Leave room for escaped JSON, tool arguments and host metadata.
 MAX_EVENT_BYTES = 1024 * 1024
-MIN_MINOR = 5
+MIN_MINOR = 6
 PACKAGE_REQUIREMENT = f"resultseal>=0.{MIN_MINOR},<1"
 
 
@@ -258,7 +258,7 @@ def main(raw: bytes) -> int:
         )
         return 0
 
-    # An older helper can silently accept malformed MCP error flags.
+    # Older helpers can accept unfinished MCP calls as complete.
     version = re.fullmatch(r"0\.(\d+)\.\d+", resultseal.__version__)
     if version is None or int(version[1]) < MIN_MINOR:
         message = (

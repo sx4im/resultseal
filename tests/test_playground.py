@@ -503,6 +503,8 @@ def test_pages_static_seo_and_assets_are_in_sync() -> None:
         if isinstance(node, dict) and node.get("@type") == "SoftwareSourceCode"
     ]
     assert source["version"] == resultseal.__version__
+    for asset in ("styles.css", "playground.js"):
+        assert f'"{asset}?v={resultseal.__version__}"' in html
 
 
 def test_fixture_catalog_and_page_counts_match_the_replay_suite() -> None:

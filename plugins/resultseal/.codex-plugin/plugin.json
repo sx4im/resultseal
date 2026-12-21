@@ -1,6 +1,6 @@
 {
   "name": "resultseal",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Check MCP results against local contracts and report missing fields, tool errors and stale observations.",
   "author": {
     "name": "ResultSeal contributors",
