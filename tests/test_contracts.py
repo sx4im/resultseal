@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 LIMITS = Limits()
 
 
-def minimal_contract() -> dict:
+def minimal_contract() -> dict[str, object]:
     return {
         "schema_version": "1",
         "claim_type": "not_found",
@@ -89,14 +89,14 @@ def test_max_age_requires_integer() -> None:
         {"effect_evidence_required": "yes"},
     ],
 )
-def test_invalid_variants_rejected(mutation: dict) -> None:
+def test_invalid_variants_rejected(mutation: dict[str, object]) -> None:
     raw = minimal_contract()
     raw.update(mutation)
     with pytest.raises(ContractInvalidError):
         load_contract_data(raw, LIMITS)
 
 
-def test_yaml_and_json_twins_load_identically(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_yaml_and_json_twins_load_identically(tmp_path: Path) -> None:
     json_path = tmp_path / "c.json"
     yaml_path = tmp_path / "c.yaml"
     payload = minimal_contract()
@@ -119,14 +119,14 @@ def test_yaml_and_json_twins_load_identically(tmp_path) -> None:  # type: ignore
     assert load_contract_file(json_path, LIMITS) == load_contract_file(yaml_path, LIMITS)
 
 
-def test_unsupported_suffix_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_unsupported_suffix_rejected(tmp_path: Path) -> None:
     path = tmp_path / "c.txt"
     path.write_text("{}", encoding="utf-8")
     with pytest.raises(ParseFailedError):
         load_contract_file(path, LIMITS)
 
 
-def test_non_object_document_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_non_object_document_rejected(tmp_path: Path) -> None:
     path = tmp_path / "c.json"
     path.write_text("[1, 2]", encoding="utf-8")
     with pytest.raises(ContractInvalidError):

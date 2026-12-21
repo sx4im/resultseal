@@ -629,3 +629,11 @@ rules to the browser's offset-aware timestamps.
 Keep the immutable expected values on a contract while letting `asdict`
 export its own JSON-compatible dictionary. Rebuild copies through the v1
 constructor so validation and the read-only snapshot survive a round trip.
+
+## D59 — 2026-12-21 — Type-check the same files locally and before publication
+
+Define the default strict mypy targets once in `pyproject.toml`. Run that
+check from Make, CI and the release gate so tests and the plugin helper
+receive the same checks as the Python package. Limit missing stub exceptions
+to PyYAML and the test-only jsonschema library. Keep framework dependencies
+in their separate example environments.

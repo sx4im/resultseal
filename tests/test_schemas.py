@@ -41,19 +41,24 @@ ENVELOPE_REQUIRED = frozenset(
 )
 
 
-def _load_schema(name: str) -> dict:
-    return json.loads((SCHEMAS / name).read_text(encoding="utf-8"))
+def _load_schema(name: str) -> dict[str, object]:
+    schema = json.loads((SCHEMAS / name).read_text(encoding="utf-8"))
+    assert isinstance(schema, dict)
+    return schema
 
 
 def test_envelope_schema_required_fields_unchanged() -> None:
     schema = _load_schema("observation-envelope.v1.json")
+    assert isinstance(schema["required"], list)
     assert set(schema["required"]) == ENVELOPE_REQUIRED
     assert schema["additionalProperties"] is False
+    assert isinstance(schema["properties"], dict)
     assert schema["properties"]["schema_version"] == {"const": "1"}
 
 
 def test_contract_schema_has_min_source_version() -> None:
     schema = _load_schema("contract.v1.json")
+    assert isinstance(schema["properties"], dict)
     assert schema["properties"]["min_source_version"] == {
         "type": ["string", "null"],
         "minLength": 1,

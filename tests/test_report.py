@@ -79,7 +79,9 @@ def test_record_has_exactly_the_specified_fields() -> None:
 def test_fingerprint_added_last_and_stable() -> None:
     record = build_record(EVALUATION, ENVELOPE, CONTRACT, resultseal_version=VERSION)
     stamped = with_fingerprint(record)
-    assert stamped["deterministic_fingerprint"].startswith("sha256:")
+    fingerprint = stamped["deterministic_fingerprint"]
+    assert isinstance(fingerprint, str)
+    assert fingerprint.startswith("sha256:")
     assert with_fingerprint(record) == stamped
 
 

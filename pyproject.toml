@@ -106,9 +106,9 @@ select = ["E", "F", "W", "I", "UP", "B"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
+files = ["src", "tests", "plugins/resultseal/scripts"]
 
 [[tool.mypy.overrides]]
-# PyYAML ships no type stubs; types-PyYAML is unavailable in this offline
-# environment. safeio narrows the returned Any explicitly.
-module = "yaml"
+# The loaders and schema tests narrow data from these untyped libraries.
+module = ["yaml", "jsonschema"]
 ignore_missing_imports = true

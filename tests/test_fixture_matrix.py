@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from resultseal.contracts import Contract
 from resultseal.fixtures import expectation_matches, load_fixture_file
 from resultseal.limits import Limits
 from resultseal.normalize import normalize
@@ -24,7 +23,7 @@ NEGATIVE = [p for p in sorted(FIXTURES.glob("*.yaml")) if p.name != "unsafe-inpu
 @pytest.mark.parametrize("path", NEGATIVE, ids=lambda p: p.name)
 def test_catalog_expectation_holds(path: Path) -> None:
     bundle = load_fixture_file(path, LIMITS)
-    contract: Contract | None = bundle.contract
+    contract = bundle.contract
     assert contract is not None, f"{path.name} must embed its contract"
     normalization = normalize(dict(bundle.raw_input), CLOCK)
     evaluation = evaluate(

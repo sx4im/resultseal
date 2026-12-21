@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import UTC, date, datetime
+from typing import cast
 
 import pytest
 
 from resultseal.canonical import canonical_json, content_hash, decision_fingerprint
 from resultseal.errors import SchemaInvalidError
+from resultseal.models import JsonValue
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -18,13 +21,13 @@ def test_key_order_independence() -> None:
 
 
 def test_nested_key_order_independence() -> None:
-    left = {"outer": {"x": 1, "y": 2}, "list": [{"p": 1, "q": 2}]}
-    right = {"list": [{"q": 2, "p": 1}], "outer": {"y": 2, "x": 1}}
+    left: JsonValue = {"outer": {"x": 1, "y": 2}, "list": [{"p": 1, "q": 2}]}
+    right: JsonValue = {"list": [{"q": 2, "p": 1}], "outer": {"y": 2, "x": 1}}
     assert canonical_json(left) == canonical_json(right)
 
 
 def test_stable_across_runs() -> None:
-    payload = {"k": [1, 2, {"z": "é", "a": None}], "n": 3}
+    payload: JsonValue = {"k": [1, 2, {"z": "é", "a": None}], "n": 3}
     assert canonical_json(payload) == canonical_json(payload)
 
 
@@ -33,7 +36,7 @@ def test_unicode_encoded_as_utf8() -> None:
 
 
 @pytest.mark.parametrize("payload", [{"u": "\ud800"}, {"\udfff": "value"}])
-def test_invalid_unicode_has_a_stable_schema_error(payload: dict[str, str]) -> None:
+def test_invalid_unicode_has_a_stable_schema_error(payload: dict[str, JsonValue]) -> None:
     with pytest.raises(SchemaInvalidError):
         canonical_json(payload)
 
@@ -77,30 +80,29 @@ def test_negative_zero_canonical_hash_identity() -> None:
     assert hash_neg == hash_pos
 
 
-def test_date_renders_as_iso8601() -> None:
-    from datetime import date
+def _yaml_timestamp(value: date) -> JsonValue:
+    # PyYAML can supply native dates and datetimes before canonicalization converts them.
+    return cast(JsonValue, value)
 
-    assert canonical_json({"d": date(2026, 1, 1)}) == b'{"d":"2026-01-01"}'
+
+def test_date_renders_as_iso8601() -> None:
+    assert canonical_json({"d": _yaml_timestamp(date(2026, 1, 1))}) == b'{"d":"2026-01-01"}'
 
 
 def test_datetime_renders_as_iso8601() -> None:
-    from datetime import datetime
-
-    naive = datetime(2026, 1, 1, 12, 30, 45)
+    naive = _yaml_timestamp(datetime(2026, 1, 1, 12, 30, 45))
     assert canonical_json({"d": naive}) == b'{"d":"2026-01-01T12:30:45"}'
 
 
 def test_aware_datetime_keeps_offset() -> None:
-    from datetime import UTC, datetime
-
-    aware = datetime(2026, 1, 1, 12, 30, 45, tzinfo=UTC)
+    aware = _yaml_timestamp(datetime(2026, 1, 1, 12, 30, 45, tzinfo=UTC))
     assert canonical_json({"d": aware}) == b'{"d":"2026-01-01T12:30:45+00:00"}'
 
 
 def test_nested_dates_hash_deterministically() -> None:
-    from datetime import date
-
-    left = {"rows": [{"observed_on": date(2026, 1, 1)}, {"observed_on": date(2026, 1, 2)}]}
-    right = {"rows": [{"observed_on": date(2026, 1, 2)}, {"observed_on": date(2026, 1, 1)}]}
+    first = _yaml_timestamp(date(2026, 1, 1))
+    second = _yaml_timestamp(date(2026, 1, 2))
+    left: JsonValue = {"rows": [{"observed_on": first}, {"observed_on": second}]}
+    right: JsonValue = {"rows": [{"observed_on": second}, {"observed_on": first}]}
     assert content_hash(left) != content_hash(right)
     assert content_hash(left) == content_hash(left)

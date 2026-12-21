@@ -7,15 +7,15 @@ from datetime import UTC, datetime
 import pytest
 
 from resultseal.errors import SchemaInvalidError
-from resultseal.models import TransportState, TruthState
+from resultseal.models import JsonValue, TransportState, TruthState
 from resultseal.normalize import normalize
 from resultseal.rules import ReferenceClock
 
 CLOCK = ReferenceClock(now=datetime(2026, 8, 21, 12, 0, 0, tzinfo=UTC))
 
 
-def http(**overrides: object) -> dict[str, object]:
-    base: dict[str, object] = {
+def http(**overrides: JsonValue) -> dict[str, JsonValue]:
+    base: dict[str, JsonValue] = {
         "kind": "http_json",
         "status_code": 200,
         "source_ref": "fixture://directory",
@@ -30,9 +30,9 @@ def http(**overrides: object) -> dict[str, object]:
 def test_2xx_3xx_is_only_transported(status: int) -> None:
     result = normalize(http(status_code=status), CLOCK)
     assert result.envelope.transport_state is TransportState.TRANSPORTED
-    assert result.envelope.truth_state is TruthState.OBSERVED
-    # A 200 with a full-looking body must NOT be complete/sealed on its own.
+    # Only the promotion rules can decide whether the observation supports a claim.
     assert result.envelope.truth_state is not TruthState.COMPLETE
+    assert result.envelope.truth_state is TruthState.OBSERVED
 
 
 @pytest.mark.parametrize("status", [400, 404, 500, 503])

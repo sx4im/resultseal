@@ -24,9 +24,9 @@ def test_infer_kind_unknown_explicit_rejected() -> None:
 
 
 @pytest.mark.parametrize("kind", [["json"], {"a": 1}, 7, True])
-def test_infer_kind_non_string_explicit_rejected(kind: object) -> None:
+def test_infer_kind_non_string_explicit_rejected(kind: JsonValue) -> None:
     with pytest.raises(SchemaInvalidError):
-        infer_kind({"kind": kind})  # type: ignore[dict-item]
+        infer_kind({"kind": kind})
 
 
 def test_infer_kind_structured() -> None:
@@ -47,7 +47,12 @@ def test_infer_kind_defaults_to_json() -> None:
 
 
 def test_derived_ids_are_deterministic_and_stable() -> None:
-    raw = {"kind": "json", "source_ref": "s", "target_ref": "t", "body": {"a": 1}}
+    raw: dict[str, JsonValue] = {
+        "kind": "json",
+        "source_ref": "s",
+        "target_ref": "t",
+        "body": {"a": 1},
+    }
     first = normalize(raw, CLOCK)
     second = normalize(raw, CLOCK)
     assert first.envelope.observation_id == second.envelope.observation_id
@@ -58,7 +63,7 @@ def test_derived_ids_are_deterministic_and_stable() -> None:
 
 
 def test_provided_ids_and_timestamp_win() -> None:
-    raw = {
+    raw: dict[str, JsonValue] = {
         "kind": "json",
         "source_ref": "s",
         "target_ref": "t",
@@ -177,7 +182,7 @@ def test_evidence_refs_validated() -> None:
 
 
 def test_same_input_twice_is_identical_envelope() -> None:
-    raw = {
+    raw: dict[str, JsonValue] = {
         "kind": "http_json",
         "status_code": 200,
         "source_ref": "fixture://directory",

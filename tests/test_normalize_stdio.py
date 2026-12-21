@@ -7,15 +7,15 @@ from datetime import UTC, datetime
 import pytest
 
 from resultseal.errors import SchemaInvalidError
-from resultseal.models import TransportState, TruthState
+from resultseal.models import JsonValue, TransportState, TruthState
 from resultseal.normalize import normalize
 from resultseal.rules import ReferenceClock
 
 CLOCK = ReferenceClock(now=datetime(2026, 8, 21, 12, 0, 0, tzinfo=UTC))
 
 
-def stdio(**overrides: object) -> dict[str, object]:
-    base: dict[str, object] = {
+def stdio(**overrides: JsonValue) -> dict[str, JsonValue]:
+    base: dict[str, JsonValue] = {
         "kind": "stdio",
         "source_ref": "fixture://task",
         "target_ref": "customer:42",

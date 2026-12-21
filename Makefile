@@ -10,7 +10,7 @@ lint:
 	python -m ruff check .
 
 typecheck:
-	python -m mypy src
+	python -m mypy
 
 build:
 	python -m build

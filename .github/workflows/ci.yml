@@ -35,7 +35,7 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Type check
-        run: mypy src
+        run: python -m mypy
 
   build:
     runs-on: ubuntu-latest

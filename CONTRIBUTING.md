@@ -96,7 +96,7 @@ or adapter, update its reference and add a dated entry to the
 
 ```bash
 python -m ruff check .
-python -m mypy src
+python -m mypy
 python -m pytest -rs
 ```
 
