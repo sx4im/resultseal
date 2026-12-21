@@ -1,10 +1,8 @@
 """Guard a smolagents tool result before it enters the agent's memory.
 
-Install ``smolagents`` to run the complete example. When a guarded tool
-raises inside an agent run, smolagents records the error as the step's
-observation, so the model reads "observation blocked as empty" instead of an
-empty list it would take as proof that the customer does not exist. The
-framework import stays inside :func:`build_tool`.
+Install ``smolagents`` to run the complete example. This example calls the
+tool directly and prints the reason for withholding an empty result.
+The framework import stays inside :func:`build_tool`.
 """
 
 from __future__ import annotations
@@ -18,12 +16,17 @@ CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.
 
 
 def guard_search_result(result: object) -> object:
-    """Return *result* only if it seals as customer 42's complete record."""
+    """Require the returned ID to match customer 42 and the name key to be present."""
+    customer_id = result.get("customer_id") if isinstance(result, dict) else None
+    target_ref = "unknown-customer"
+    if isinstance(customer_id, str) and customer_id.strip():
+        target_ref = f"customer:{customer_id}"
+
     return resultseal.seal(
         {
             "kind": "json",
             "source_ref": "mcp://crm-server",
-            "target_ref": "customer:42",
+            "target_ref": target_ref,
             "tool_name": "search_customer",
             "body": result,
         },

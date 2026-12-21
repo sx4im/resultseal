@@ -564,6 +564,35 @@ def test_seal_tool_http_json_kind_defaults_mismatches_and_type_check() -> None:
         fetch_http("bad")
 
 
+@pytest.mark.parametrize("key", ["target_ref", "response_target", "request_target"])
+def test_http_tool_checks_explicit_target_against_resolved_identity(key: str) -> None:
+    customer = {"customer_id": "42", "name": "Ada"}
+
+    def fetch() -> dict[str, object]:
+        return {"status_code": 200, key: "customer:42", "body": customer}
+
+    matching = seal_tool(CUSTOMER_CONTRACT, kind="http_json", target_ref="customer:42")
+    assert matching(fetch)() == customer
+
+    conflicting = seal_tool(CUSTOMER_CONTRACT, kind="http_json", target_ref="customer:7")
+    with pytest.raises(SchemaInvalidError, match="explicit target_ref"):
+        conflicting(fetch)()
+
+
+def test_http_tool_response_identity_takes_precedence_over_request() -> None:
+    @seal_tool(CUSTOMER_CONTRACT, kind="http_json", target_ref="customer:7")
+    def fetch() -> dict[str, object]:
+        return {
+            "status_code": 200,
+            "request_target": "customer:7",
+            "response_target": "customer:42",
+            "body": {"customer_id": "42", "name": "Ada"},
+        }
+
+    with pytest.raises(SchemaInvalidError, match="explicit target_ref"):
+        fetch()
+
+
 def test_seal_tool_stdio_kind_defaults_mismatches_and_type_check() -> None:
     returned: dict[str, object] = {
         "exit_code": 0,

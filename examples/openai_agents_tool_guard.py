@@ -4,9 +4,9 @@ Install the SDK with ``pip install openai-agents`` and run
 ``python examples/openai_agents_tool_guard.py``. This calls the tool directly,
 without an API key or model. The guard also works without the optional SDK.
 
-The tool's ``failure_error_function`` forwards the block reason to the model.
+The tool's ``failure_error_function`` returns the block reason as the tool output.
 An empty lookup returns ``observation blocked as empty: EMPTY_WITHOUT_NOT_FOUND_SENTINEL``.
-Other exceptions keep the SDK's generic message so internal details stay private.
+Other exceptions return a generic message so internal details stay private.
 """
 
 from __future__ import annotations
@@ -20,12 +20,17 @@ CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.
 
 
 def guard_search_result(result: object) -> object:
-    """Return a customer record only if it passes the lookup contract."""
+    """Require the returned ID to match customer 42 and the name key to be present."""
+    customer_id = result.get("customer_id") if isinstance(result, dict) else None
+    target_ref = "unknown-customer"
+    if isinstance(customer_id, str) and customer_id.strip():
+        target_ref = f"customer:{customer_id}"
+
     return resultseal.seal(
         {
             "kind": "json",
             "source_ref": "mcp://crm-server",
-            "target_ref": "customer:42",
+            "target_ref": target_ref,
             "tool_name": "get_customer_42",
             "body": result,
         },

@@ -65,19 +65,19 @@ def test_json_example_loads_at_runtime(example: Path) -> None:
     assert normalization.envelope.transport_state is not None
 
 
-@pytest.mark.parametrize(
-    ("filename", "guard_name"),
-    [
-        ("autogen_tool_guard.py", "guard_search_result"),
-        ("crewai_tool_guard.py", "guard_search_result"),
-        ("langchain_tool_guard.py", "guard_search_result"),
-        ("langgraph_tool_guard.py", "guard_search_result"),
-        ("llamaindex_tool_guard.py", "guard_search_result"),
-        ("openai_agents_tool_guard.py", "guard_search_result"),
-        ("pydantic_ai_guard.py", "guard_customer_result"),
-        ("smolagents_tool_guard.py", "guard_search_result"),
-    ],
-)
+FRAMEWORK_GUARDS = [
+    ("autogen_tool_guard.py", "guard_search_result"),
+    ("crewai_tool_guard.py", "guard_search_result"),
+    ("langchain_tool_guard.py", "guard_search_result"),
+    ("langgraph_tool_guard.py", "guard_search_result"),
+    ("llamaindex_tool_guard.py", "guard_search_result"),
+    ("openai_agents_tool_guard.py", "guard_search_result"),
+    ("pydantic_ai_guard.py", "guard_customer_result"),
+    ("smolagents_tool_guard.py", "guard_search_result"),
+]
+
+
+@pytest.mark.parametrize(("filename", "guard_name"), FRAMEWORK_GUARDS)
 def test_framework_guard_checks_customer_record(filename: str, guard_name: str) -> None:
     namespace = runpy.run_path(str(EXAMPLES / filename))
     guard = namespace[guard_name]
@@ -88,6 +88,28 @@ def test_framework_guard_checks_customer_record(filename: str, guard_name: str) 
         guard({"customer_id": "42"})
     record = {"customer_id": "42", "name": "Ada"}
     assert guard(record) == record
+
+
+@pytest.mark.parametrize(("filename", "guard_name"), FRAMEWORK_GUARDS)
+@pytest.mark.parametrize(
+    ("record", "observed_target"),
+    [
+        ({"customer_id": "7", "name": "Bea"}, "customer:7"),
+        ({"name": "Bea"}, "unknown-customer"),
+        ({"customer_id": None, "name": "Bea"}, "unknown-customer"),
+        ({"customer_id": "", "name": "Bea"}, "unknown-customer"),
+        ({"customer_id": 42, "name": "Bea"}, "unknown-customer"),
+        ([{"customer_id": "42", "name": "Ada"}], "unknown-customer"),
+    ],
+)
+def test_framework_guard_rejects_wrong_or_unknown_customer(
+    filename: str, guard_name: str, record: object, observed_target: str
+) -> None:
+    namespace = runpy.run_path(str(EXAMPLES / filename))
+    with pytest.raises(namespace["BlockedObservation"]) as blocked:
+        namespace[guard_name](record)
+    assert blocked.value.result.envelope.target_ref == observed_target
+    assert str(blocked.value) == "observation blocked as source_mismatch: TARGET_MISMATCH"
 
 
 def test_autogen_tool_blocks_its_empty_database_result() -> None:

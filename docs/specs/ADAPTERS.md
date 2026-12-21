@@ -29,7 +29,10 @@ parsing. An HTTP 404 blocks as `TRANSPORT_FAILED`, even if the body describes
 a missing record. HTTP 200 with a nonempty error object needs a contract
 that requires fields specific to success. The adapter uses `response_target`,
 then `target_ref`, then `request_target`. Conflicting `response_target` and
-`target_ref` values cause a schema error.
+`target_ref` values cause a schema error. An explicit `target_ref` passed
+to `@seal_tool` must agree with the resolved HTTP target.
+The contract's target serves as a fallback only when the tool and decorator
+both omit the target.
 
 ## MCP
 

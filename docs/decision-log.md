@@ -544,3 +544,14 @@ example uses the tool's error callback. It passes through the truth state
 and reason codes in a `BlockedObservation` and uses a fixed generic message
 for other exceptions. The example invokes the tool directly. The SDK is
 an optional example dependency and stays out of the core installation.
+
+## D53 — 2026-12-21 — Compare the reported target with the requested customer
+
+Resolve HTTP target aliases before comparing the tool's reported target
+to an explicit decorator argument. Response metadata still takes priority
+over the requested URL. The contract supplies a fallback only for omissions.
+
+Each standalone example checks a fixed request for customer 42. The observed
+label comes from the returned record's string ID. Missing or invalid IDs
+cannot stand in for the requested customer. The examples stay runnable
+under `python -I`, which excludes sibling scripts from the import path.

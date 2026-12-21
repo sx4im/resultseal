@@ -1,15 +1,12 @@
 """Guard an AutoGen tool result before it enters the agent conversation.
 
 Install ``autogen-agentchat`` and ``autogen-ext`` to run the complete
-example. ``ReplayChatCompletionClient`` scripts the model's tool call, so the
-run is deterministic and offline; swap in a real model client when adapting
-the pattern. The framework imports stay inside :func:`build_agent` and the
-``__main__`` block, so the guard itself runs without either dependency.
+example. ``ReplayChatCompletionClient`` scripts an offline tool call.
+The framework imports stay inside :func:`build_agent` and the ``__main__``
+block, so the guard itself runs without either dependency.
 
-AutoGen catches exceptions raised by tools and records them in the chat as
-an error result. Raising :class:`BlockedObservation` therefore puts the
-refusal and its reason codes in front of every coordinating agent, where a
-returned ``[]`` would have been read as "customer 42 does not exist".
+AutoGen records the tool exception as an error result. The example prints
+that result so you can see the reason for withholding the empty list.
 """
 
 from __future__ import annotations
@@ -25,12 +22,17 @@ CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.
 
 
 def guard_search_result(result: object) -> object:
-    """Return *result* only if it seals as customer 42's complete record."""
+    """Require the returned ID to match customer 42 and the name key to be present."""
+    customer_id = result.get("customer_id") if isinstance(result, dict) else None
+    target_ref = "unknown-customer"
+    if isinstance(customer_id, str) and customer_id.strip():
+        target_ref = f"customer:{customer_id}"
+
     return resultseal.seal(
         {
             "kind": "json",
             "source_ref": "mcp://crm-server",
-            "target_ref": "customer:42",
+            "target_ref": target_ref,
             "tool_name": "search_customer",
             "body": result,
         },

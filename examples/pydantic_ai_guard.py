@@ -1,8 +1,8 @@
 """Guard a Pydantic-AI tool result before it can enter model context.
 
 Install ``pydantic-ai`` to run the complete example. ``TestModel`` keeps the
-example deterministic and offline; replace it with a production model when
-adapting the pattern. The framework imports stay inside :func:`build_agent`.
+example deterministic and offline. The framework imports stay inside
+:func:`build_agent`.
 """
 
 from __future__ import annotations
@@ -16,12 +16,17 @@ CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.
 
 
 def guard_customer_result(result: object) -> object:
-    """Return *result* only if it seals as customer 42's complete record."""
+    """Require the returned ID to match customer 42 and the name key to be present."""
+    customer_id = result.get("customer_id") if isinstance(result, dict) else None
+    target_ref = "unknown-customer"
+    if isinstance(customer_id, str) and customer_id.strip():
+        target_ref = f"customer:{customer_id}"
+
     return resultseal.seal(
         {
             "kind": "json",
             "source_ref": "mcp://crm-server",
-            "target_ref": "customer:42",
+            "target_ref": target_ref,
             "tool_name": "get_customer",
             "body": result,
         },

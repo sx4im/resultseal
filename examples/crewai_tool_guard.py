@@ -1,9 +1,8 @@
 """Guard a CrewAI tool result before it can propagate to sibling agents.
 
-Install ``crewai`` to run the complete example. In a crew, one agent's tool
-output is handed to others through shared task context, so an unverified
-empty list blocked here cannot turn into a crew-wide hallucination. The
-framework import stays inside :func:`build_tool`.
+Install ``crewai`` to run the complete example. The tool raises
+:class:`BlockedObservation` before an empty list can enter shared task
+context. The framework import stays inside :func:`build_tool`.
 """
 
 from __future__ import annotations
@@ -17,12 +16,17 @@ CONTRACT = resultseal.load_contract(Path(__file__).with_name("customer_contract.
 
 
 def guard_search_result(result: object) -> object:
-    """Return *result* only if it seals as customer 42's complete record."""
+    """Require the returned ID to match customer 42 and the name key to be present."""
+    customer_id = result.get("customer_id") if isinstance(result, dict) else None
+    target_ref = "unknown-customer"
+    if isinstance(customer_id, str) and customer_id.strip():
+        target_ref = f"customer:{customer_id}"
+
     return resultseal.seal(
         {
             "kind": "json",
             "source_ref": "mcp://crm-server",
-            "target_ref": "customer:42",
+            "target_ref": target_ref,
             "tool_name": "search_customer",
             "body": result,
         },

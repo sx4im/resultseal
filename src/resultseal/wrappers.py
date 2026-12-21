@@ -13,6 +13,7 @@ from resultseal.api import BlockedObservation, CheckResult, check, load_contract
 from resultseal.errors import InvalidArgumentError, SchemaInvalidError
 from resultseal.limits import Limits, check_size
 from resultseal.models import Contract
+from resultseal.normalize import http_target
 from resultseal.safeio import load_json
 
 ContractSource: TypeAlias = Contract | str | Path | Mapping[str, object]
@@ -100,7 +101,6 @@ def check_mcp_result(
 ) -> CheckResult:
     """Check the result, rejecting conflicts between explicit and reported references."""
     resolved = _resolve_contract(contract, limits)
-    _check_explicit_refs(result, source_ref, target_ref)
     raw = mcp_adapter_input(
         result,
         source_ref=resolved.source_ref if source_ref is None else source_ref,
@@ -108,6 +108,7 @@ def check_mcp_result(
         tool_name=tool_name,
         tool_call_id=tool_call_id,
     )
+    _check_explicit_refs(raw, source_ref, target_ref)
     return check(raw, resolved, now=now, limits=limits)
 
 
@@ -171,8 +172,6 @@ def seal_tool(
         )
 
         def evaluate_output(output: object) -> object:
-            if kind != "json":
-                _check_explicit_refs(output, source_ref, target_ref)
             raw = _build_adapter_input(
                 output,
                 kind=kind,
@@ -180,6 +179,7 @@ def seal_tool(
                 target_ref=resolved_target,
                 tool_name=effective_tool_name,
             )
+            _check_explicit_refs(raw, source_ref, target_ref)
             checked = check(raw, resolved_contract, now=_resolve_now(now), limits=limits)
             if on_result is not None:
                 on_result(checked)
@@ -218,12 +218,11 @@ def _resolve_now(now: NowProvider | None) -> datetime | None:
 
 
 def _check_explicit_refs(
-    result: object, source_ref: str | None, target_ref: str | None
+    raw: Mapping[str, object], source_ref: str | None, target_ref: str | None
 ) -> None:
-    if isinstance(result, Mapping):
-        for key, supplied in (("source_ref", source_ref), ("target_ref", target_ref)):
-            if supplied is not None and key in result and result[key] != supplied:
-                raise SchemaInvalidError(f"tool result conflicts with explicit {key}")
+    for key, supplied in (("source_ref", source_ref), ("target_ref", target_ref)):
+        if supplied is not None and raw[key] != supplied:
+            raise SchemaInvalidError(f"tool result conflicts with explicit {key}")
 
 
 def _build_adapter_input(
@@ -257,12 +256,10 @@ def _build_adapter_input(
     if raw.setdefault("kind", kind) != kind:
         raise SchemaInvalidError(f"{kind} tool returned a conflicting kind")
     raw.setdefault("source_ref", source_ref)
-    # Preserve HTTP response_target / request_target so a fallback target_ref
-    # never masks an explicit target identity returned by the tool.
-    if kind != "http_json" or (
-        "response_target" not in raw and "request_target" not in raw
-    ):
-        raw.setdefault("target_ref", target_ref)
+    # Resolve the observed HTTP identity before applying or checking a caller's label.
+    if kind == "http_json" and ("response_target" in raw or "request_target" in raw):
+        raw["target_ref"] = http_target(raw)
+    raw.setdefault("target_ref", target_ref)
     raw.setdefault("tool_name", tool_name)
     return raw
 
