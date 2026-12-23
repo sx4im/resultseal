@@ -721,3 +721,16 @@ The response contains `"ok": false` and no `channel`. Requiring `channel`
 blocks it with `MISSING_REQUIRED_FIELD`. Removing that requirement lets
 the same body pass. Replacing it with `"required_values": {"ok": true}`
 blocks the response with `REQUIRED_VALUE_MISMATCH`.
+
+## D68 — 2026-12-23 — Search examples without changing the current evaluation
+
+The playground now has 16 examples. Replace D48’s native selector with a
+searchable list that shows each example’s expected outcome. Filtering and
+moving through the list leave the editors and URL alone until the user
+chooses an example. Escape cancels the search. Tab moves to the next control.
+
+Keep the textareas authoritative for evaluation and copying. Highlight JSON
+in a separate, noninteractive layer built from text nodes. Above 32,768 UTF-16
+code units, show plain text to limit rendering work. The evaluation limits
+stay the same. Serve Geist and Geist Mono with the page so it makes no
+requests to a font service.
